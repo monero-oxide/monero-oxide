@@ -90,7 +90,7 @@ impl Drop for ClsagMultisigMaskReceiver {
 impl ZeroizeOnDrop for ClsagMultisigMaskReceiver {}
 
 /// Addendum produced during the signing process.
-#[derive(Clone, PartialEq, Eq, Zeroize, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ClsagAddendum {
   key_image_share: dfg::EdwardsPoint,
 }
@@ -126,7 +126,6 @@ struct Interim {
 ///
 /// The message signed is expected to be a 32-byte value. Per Monero, it's the keccak256 hash of
 /// the transaction data which is signed. This will panic if the message is not a 32-byte value.
-#[derive(Zeroize, ZeroizeOnDrop)]
 pub struct ClsagMultisig {
   transcript: RecommendedTranscript,
 
@@ -136,20 +135,47 @@ pub struct ClsagMultisig {
     accordingly reasonably public. Anyone who observes them could reconstruct the key image and see
     the set who signed, but that's it.
   */
-  #[zeroize(skip)]
   key_image_shares: HashMap<[u8; 32], dfg::EdwardsPoint>,
   image: dfg::EdwardsPoint,
 
   context: ClsagContext,
 
-  // `ClsagMultisigMaskReceiver` implements `Zeroize` within its `Drop` implementation
-  #[zeroize(skip)]
   mask_recv: Option<ClsagMultisigMaskReceiver>,
   mask: Option<Scalar>,
 
   msg_hash: Option<[u8; 32]>,
   interim: Option<Interim>,
 }
+
+impl Drop for ClsagMultisig {
+  fn drop(&mut self) {
+    let Self {
+      transcript,
+      key_image_generator,
+      key_image_shares,
+      image,
+      // `ClsagContext` implements `ZeroizeOnDrop`
+      context: _,
+      mask_recv,
+      mask,
+      msg_hash,
+      interim,
+    } = self;
+    transcript.zeroize();
+    key_image_generator.zeroize();
+    #[allow(clippy::iter_over_hash_type)]
+    for key_image_share in key_image_shares.values_mut() {
+      key_image_share.zeroize();
+    }
+    image.zeroize();
+    // `ClsagMultisigMaskReceiver` implements `ZeroizeOnDrop`
+    *mask_recv = None;
+    mask.zeroize();
+    msg_hash.zeroize();
+    interim.zeroize();
+  }
+}
+impl ZeroizeOnDrop for ClsagMultisig {}
 
 impl ClsagMultisig {
   /// Construct a new instance of multisignature CLSAG signing.

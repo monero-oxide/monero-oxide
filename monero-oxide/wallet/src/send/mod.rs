@@ -7,7 +7,7 @@ use std_shims::{
 };
 
 use subtle::ConstantTimeEq as _;
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{Zeroize as _, ZeroizeOnDrop, Zeroizing};
 
 use rand_core::{RngCore, CryptoRng};
 use rand::seq::SliceRandom as _;
@@ -50,7 +50,7 @@ pub(crate) fn key_image_sort(x: &CompressedPoint, y: &CompressedPoint) -> core::
   x.cmp(y).reverse()
 }
 
-#[derive(Clone, Zeroize)]
+#[derive(Clone)]
 enum ChangeEnum {
   AddressOnly(MoneroAddress),
   Standard { view_pair: ViewPair, subaddress: Option<SubaddressIndex> },
@@ -111,7 +111,7 @@ impl fmt::Debug for ChangeEnum {
 }
 
 /// Specification for a change output.
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Change(Option<ChangeEnum>);
 
 impl Change {
@@ -154,7 +154,7 @@ impl Change {
   }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 enum InternalPayment {
   Payment(MoneroAddress, u64),
   Change(ChangeEnum),
@@ -249,7 +249,7 @@ pub enum SendError {
 }
 
 /// A signable transaction.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone)]
 pub struct SignableTransaction {
   rct_type: RctType,
   outgoing_view_key: Zeroizing<[u8; 32]>,
@@ -285,7 +285,37 @@ impl fmt::Debug for SignableTransaction {
   }
 }
 
-#[derive(Zeroize, ZeroizeOnDrop)]
+impl Drop for SignableTransaction {
+  fn drop(&mut self) {
+    let Self {
+      rct_type,
+      outgoing_view_key,
+      // `OutputWithDecoys: ZeroizeOnDrop`
+      inputs: _,
+      payments,
+      data,
+      // `FeeRate: !Zeroize`
+      fee_rate: _,
+    } = self;
+    rct_type.zeroize();
+    outgoing_view_key.zeroize();
+    for payment in payments {
+      // `MoneroAddress: !Zeroize`, `(Guaranteed)ViewPair: ZeroizeOnDrop`
+      match payment {
+        InternalPayment::Payment(_address, amount) => amount.zeroize(),
+        InternalPayment::Change(change) => match change {
+          ChangeEnum::AddressOnly(_address) => {}
+          ChangeEnum::Standard { view_pair: _, address: _ } |
+          ChangeEnum::Guaranteed { view_pair: _, address: _ } => {}
+        },
+      }
+    }
+    data.zeroize();
+  }
+}
+impl ZeroizeOnDrop for SignableTransaction {}
+
+#[derive(ZeroizeOnDrop)]
 struct SignableTransactionWithKeyImages {
   intent: SignableTransaction,
   key_images: Vec<CompressedPoint>,

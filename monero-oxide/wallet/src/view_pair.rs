@@ -1,6 +1,6 @@
 use core::ops::Deref as _;
 
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 #[cfg(feature = "compile-time-generators")]
 use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
@@ -29,7 +29,7 @@ pub enum ViewPairError {
 /// The pair of keys necessary to scan transactions.
 ///
 /// This is composed of the public spend key and the private view key.
-#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
 pub struct ViewPair {
   pub(crate) spend: Point,
   pub(crate) view: Zeroizing<Scalar>,
@@ -103,8 +103,10 @@ impl ViewPair {
 /// 'Guaranteed' outputs, or transactions outputs to the burning bug, are not officially specified
 /// by the Monero project. They should only be used if necessary. No support outside of
 /// monero-wallet is promised.
-#[derive(Clone, PartialEq, Eq, Zeroize)] // Does not impl `ZeroizeOnDrop` since `ViewPair` does
+#[derive(Clone, PartialEq, Eq)]
 pub struct GuaranteedViewPair(pub(crate) ViewPair);
+// While `GuaranteedViewPair: !Drop`, all of its fields are `ZeroizeOnDrop`
+impl ZeroizeOnDrop for GuaranteedViewPair {}
 
 impl GuaranteedViewPair {
   /// Create a new GuaranteedViewPair.

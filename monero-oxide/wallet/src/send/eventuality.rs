@@ -1,6 +1,6 @@
 use std_shims::{vec::Vec, io};
 
-use zeroize::Zeroize;
+use zeroize::ZeroizeOnDrop;
 
 use crate::{
   ringct::PrunedRctProofs,
@@ -25,7 +25,7 @@ use crate::{
 /// on-chain).
 ///
 /// The `Debug` implementation may reveal every value within its memory.
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug, ZeroizeOnDrop)]
 pub struct Eventuality(SignableTransaction);
 
 impl From<SignableTransaction> for Eventuality {

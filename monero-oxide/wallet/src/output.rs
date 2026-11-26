@@ -4,7 +4,7 @@ use std_shims::{
   io::{self, Read, Write},
 };
 
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize as _, ZeroizeOnDrop};
 use subtle::{Choice, ConstantTimeEq as _};
 
 use crate::{
@@ -18,7 +18,7 @@ use crate::{
 /// An absolute output ID, defined as its transaction hash and output index.
 ///
 /// This is not the output's key as multiple outputs may share an output key.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone)]
 pub(crate) struct AbsoluteId {
   pub(crate) transaction: [u8; 32],
   pub(crate) index_in_transaction: u64,
@@ -62,7 +62,7 @@ impl AbsoluteId {
 /// An output's relative ID.
 ///
 /// This is defined as the output's index on the blockchain.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone)]
 pub(crate) struct RelativeId {
   pub(crate) index_on_blockchain: u64,
 }
@@ -97,7 +97,7 @@ impl RelativeId {
 }
 
 /// The data within an output, as necessary to spend the output.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, ZeroizeOnDrop)]
 pub(crate) struct OutputData {
   pub(crate) key: Point,
   pub(crate) key_offset: Scalar,
@@ -176,10 +176,12 @@ impl OutputData {
 }
 
 /// The metadata for an output.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, ZeroizeOnDrop)]
 pub(crate) struct Metadata {
   pub(crate) additional_timelock: Timelock,
+  #[zeroize(skip)]
   pub(crate) subaddress: Option<SubaddressIndex>,
+  #[zeroize(skip)]
   pub(crate) payment_id: Option<PaymentId>,
   pub(crate) arbitrary_data: Vec<Vec<u8>>,
 }
@@ -298,7 +300,7 @@ impl Metadata {
 /// blockchains, scanning the new blockchain will yield those outputs again.
 ///
 /// The `Debug` implementation may reveal every value within its memory.
-#[derive(Clone, Debug, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Debug)]
 pub struct WalletOutput {
   /// The absolute ID for this transaction.
   pub(crate) absolute_id: AbsoluteId,
@@ -321,6 +323,22 @@ impl PartialEq for WalletOutput {
   }
 }
 impl Eq for WalletOutput {}
+
+impl Drop for WalletOutput {
+  fn drop(&mut self) {
+    let Self {
+      absolute_id: AbsoluteId { transaction, index_in_transaction },
+      relative_id: RelativeId { index_on_blockchain },
+      // `OutputData`, `Metadata` implement `ZeroizeOnDrop`
+      data: _,
+      metadata: _,
+    } = self;
+    transaction.zeroize();
+    index_in_transaction.zeroize();
+    index_on_blockchain.zeroize();
+  }
+}
+impl ZeroizeOnDrop for WalletOutput {}
 
 impl WalletOutput {
   /// The hash of the transaction which created this output.

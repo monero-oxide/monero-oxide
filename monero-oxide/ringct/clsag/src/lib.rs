@@ -84,7 +84,7 @@ pub enum ClsagError {
 }
 
 /// Context on the input being signed for.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, ZeroizeOnDrop)]
 pub struct ClsagContext {
   // The opening for the commitment of the signing ring member
   commitment: Commitment,

@@ -5,8 +5,6 @@ use std_shims::{
   io::{self, Read, BufRead, Write},
 };
 
-use zeroize::Zeroize;
-
 use monero_oxide::{
   io::*,
   ed25519::{CompressedPoint, Point},
@@ -31,7 +29,7 @@ pub const MAX_EXTRA_SIZE_BY_RELAY_RULE: usize = 1060;
 /// A Payment ID.
 ///
 /// This is a legacy method of identifying why Monero was sent to the receiver.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PaymentId {
   /// A deprecated form of payment ID which is no longer supported.
   Unencrypted([u8; 32]),
@@ -87,7 +85,7 @@ impl PaymentId {
 }
 
 /// A field within the TX extra.
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ExtraField {
   /// Padding.
   ///
@@ -240,7 +238,7 @@ impl ExtraField {
 /// parsed view of such a byte vector, yet the Monero protocol does not require the `extra` field
 /// be parseable. The parsing is also lossy in that
 /// `Extra::read(&mut buf.as_slice()).serialize() == buf` is not guaranteed to hold true.
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Extra(pub(crate) Vec<ExtraField>);
 impl Extra {
   /// The keys within this extra.

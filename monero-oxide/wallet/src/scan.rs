@@ -1,7 +1,7 @@
 use core::ops::Deref as _;
 use std_shims::{vec, vec::Vec, collections::HashMap};
 
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::Zeroizing;
 
 #[cfg(feature = "compile-time-generators")]
 use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
@@ -19,7 +19,6 @@ use crate::{
 };
 
 /// A collection of potentially additionally timelocked outputs.
-#[derive(Zeroize, ZeroizeOnDrop)]
 pub struct Timelocked(Vec<WalletOutput>);
 
 impl Timelocked {
@@ -85,26 +84,6 @@ struct InternalScanner {
   guaranteed: bool,
   subaddresses: HashMap<CompressedPoint, Option<SubaddressIndex>>,
 }
-
-impl Zeroize for InternalScanner {
-  #[expect(clippy::iter_over_hash_type)]
-  fn zeroize(&mut self) {
-    self.pair.zeroize();
-    self.guaranteed.zeroize();
-
-    // This may not be effective, unfortunately
-    for (mut key, mut value) in self.subaddresses.drain() {
-      key.zeroize();
-      value.zeroize();
-    }
-  }
-}
-impl Drop for InternalScanner {
-  fn drop(&mut self) {
-    self.zeroize();
-  }
-}
-impl ZeroizeOnDrop for InternalScanner {}
 
 impl InternalScanner {
   fn new(pair: ViewPair, guaranteed: bool) -> Self {
@@ -341,7 +320,7 @@ impl InternalScanner {
 ///
 /// Once checked, the output key MUST be saved to the local database so future checks can be
 /// performed.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone)]
 pub struct Scanner(InternalScanner);
 
 impl Scanner {
@@ -376,7 +355,7 @@ impl Scanner {
 /// monero-wallet is promised.
 ///
 /// "guaranteed to be spendable" assumes satisfaction of any timelocks in effect.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone)]
 pub struct GuaranteedScanner(InternalScanner);
 
 impl GuaranteedScanner {

@@ -18,8 +18,6 @@ workspace = true
 [dependencies]
 thiserror = { version = "2", default-features = false }
 
-zeroize = { version = "^1.5", default-features = false, features = ["zeroize_derive"] }
-
 monero-io = { path = "../../io", version = "0.1", default-features = false }
 monero-ed25519 = { path = "../../ed25519", version = "0.1", default-features = false }
 monero-primitives = { path = "../../primitives", version = "0.1", default-features = false }
@@ -37,8 +35,6 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 [features]
 std = [
   "thiserror/std",
-
-  "zeroize/std",
 
   "monero-io/std",
   "monero-ed25519/std",

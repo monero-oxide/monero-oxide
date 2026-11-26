@@ -9,8 +9,6 @@ use alloc::{
   string::{String, ToString as _},
 };
 
-use zeroize::Zeroize;
-
 use monero_io::*;
 use monero_ed25519::{Point, CompressedPoint};
 use monero_primitives::UpperBound;
@@ -24,7 +22,7 @@ mod tests;
 ///
 /// The officially specified addresses are supported, along with
 /// [Featured Addresses](https://gist.github.com/kayabaNerve/01c50bbc35441e0bbdcee63a9d823789).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AddressType {
   /// A legacy address type.
   Legacy,
@@ -87,7 +85,7 @@ impl AddressType {
 /// A subaddress index.
 ///
 /// Subaddresses are derived from a root using a `(account, address)` tuple as an index.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SubaddressIndex {
   account: u32,
   address: u32,
@@ -116,7 +114,7 @@ impl SubaddressIndex {
 /// Bytes used as prefixes when encoding addresses.
 ///
 /// These distinguish the address's type.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AddressBytes {
   legacy: u8,
   legacy_integrated: u8,
@@ -184,7 +182,7 @@ const MONERO_TESTNET_BYTES: AddressBytes = match AddressBytes::new(53, 54, 63, 1
 };
 
 /// The network this address is for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Network {
   /// A mainnet address.
   Mainnet,
@@ -232,7 +230,7 @@ pub enum AddressError {
 /// Bytes used as prefixes when encoding addresses, variable to the network instance.
 ///
 /// These distinguish the address's network and type.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct NetworkedAddressBytes {
   mainnet: AddressBytes,
   stagenet: AddressBytes,
@@ -348,7 +346,7 @@ pub const MONERO_BYTES: NetworkedAddressBytes = match NetworkedAddressBytes::new
 };
 
 /// A Monero address.
-#[derive(Clone, Copy, PartialEq, Eq, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Address<const ADDRESS_BYTES: u128> {
   network: Network,
   kind: AddressType,
