@@ -265,6 +265,7 @@ test!(
       let mut scanned_tx = state.0.scan(block).unwrap().not_additionally_locked();
 
       let mut output_amounts_by_subaddress = HashMap::new();
+      #[expect(clippy::needless_range_loop)]
       for i in 0 .. 15 {
         output_amounts_by_subaddress.insert(u64::try_from(i + 1).unwrap(), state.1[i]);
       }

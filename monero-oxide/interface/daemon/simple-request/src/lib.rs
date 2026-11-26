@@ -267,6 +267,7 @@ impl SimpleRequestTransport {
             .await
             .map_err(|e| InterfaceError::InterfaceError(format!("{e:?}")));
 
+          #[allow(clippy::ifs_as_logical_ops)]
           let (error, is_stale) = match &response {
             Err(e) => (Some(e.clone()), false),
             Ok(response) => (

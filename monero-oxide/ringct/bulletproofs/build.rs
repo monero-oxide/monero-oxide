@@ -16,21 +16,13 @@ fn generators(prefix: &'static str, path: &str) {
 
   fn serialize(generators_string: &mut String, points: &[EdwardsPoint]) {
     for generator in points {
-      generators_string.extend(
-        format!(
-          "
-          curve25519_dalek::edwards::CompressedEdwardsY({:?})
-            .decompress()
-            .expect(\"generator from build script wasn't on-curve\"),
-          ",
-          generator.compress().to_bytes()
-        )
-        .chars(),
-      );
+      generators_string.extend(format!("{:?},", generator.compress().to_bytes()).chars());
     }
   }
 
   let generators = bulletproofs_generators(prefix.as_bytes());
+  let generators_len = generators.G.len();
+  assert_eq!(generators_len, generators.H.len());
   #[allow(non_snake_case)]
   let mut G_str = String::new();
   serialize(&mut G_str, &generators.G);
@@ -46,12 +38,30 @@ fn generators(prefix: &'static str, path: &str) {
       format!(
         "
           pub(crate) static GENERATORS: LazyLock<Generators> = LazyLock::new(|| Generators {{
-            G: std_shims::vec![
-              {G_str}
-            ],
-            H: std_shims::vec![
-              {H_str}
-            ],
+            G: {{
+              static G: &[[u8; 32]] = &[{G_str}];
+              let mut vec = std_shims::vec::Vec::with_capacity({generators_len});
+              for generator in G {{
+                vec.push(
+                  curve25519_dalek::edwards::CompressedEdwardsY(*generator)
+                    .decompress()
+                    .expect(\"generator from build script wasn't on-curve\")
+                );
+              }}
+              vec
+            }},
+            H: {{
+              static H: &[[u8; 32]] = &[{H_str}];
+              let mut vec = std_shims::vec::Vec::with_capacity({generators_len});
+              for generator in H {{
+                vec.push(
+                  curve25519_dalek::edwards::CompressedEdwardsY(*generator)
+                    .decompress()
+                    .expect(\"generator from build script wasn't on-curve\")
+                );
+              }}
+              vec
+            }},
           }});
         ",
       )

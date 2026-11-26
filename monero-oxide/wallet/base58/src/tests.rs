@@ -19,7 +19,7 @@ fn encode_decode(bytes: &[u8]) {
 #[test]
 fn base58() {
   assert_eq!(encode(&[]), String::new());
-  assert!(decode("").unwrap().is_empty());
+  assert_eq!(decode("").unwrap(), []);
 
   let full_block = &[1, 2, 3, 4, 5, 6, 7, 8];
   encode_decode(full_block);
