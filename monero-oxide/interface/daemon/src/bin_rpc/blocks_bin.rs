@@ -168,19 +168,36 @@ async fn update_output_index_with_fetch<P: PotentiallyPruned, T: HttpTransport>(
   output_index_for_first_ringct_output: &mut Option<u64>,
   tx_hash: [u8; 32],
   tx: &Transaction<P>,
+  output_indexes: Option<&[u64]>,
 ) -> Result<(), InterfaceError> {
   if !matches!(tx, Transaction::V1 { .. }) {
-    // If we don't currently have the initial output index, fetch it via this transaction
+    // If we don't currently have the initial output index, resolve it via this transaction
     if next_ringct_output_index.is_none() && (!tx.prefix().outputs.is_empty()) {
-      let indexes = <MoneroDaemon<T> as ProvidesOutputs>::output_indexes(daemon, tx_hash).await?;
-      if tx.prefix().outputs.len() != indexes.len() {
-        Err(InterfaceError::InvalidInterface(format!(
-          "TX had {} outputs yet `get_o_indexes` returned {}",
-          tx.prefix().outputs.len(),
-          indexes.len()
-        )))?;
-      }
-      *next_ringct_output_index = Some(indexes[0]);
+      /*
+        Use the output indexes provided alongside the transaction, fetching them if the daemon
+        didn't provide them.
+      */
+      let first_output_index = if let Some(output_indexes) = output_indexes {
+        if tx.prefix().outputs.len() != output_indexes.len() {
+          Err(InterfaceError::InvalidInterface(format!(
+            "TX had {} outputs yet {} output indexes were provided",
+            tx.prefix().outputs.len(),
+            output_indexes.len()
+          )))?;
+        }
+        output_indexes[0]
+      } else {
+        let indexes = <MoneroDaemon<T> as ProvidesOutputs>::output_indexes(daemon, tx_hash).await?;
+        if tx.prefix().outputs.len() != indexes.len() {
+          Err(InterfaceError::InvalidInterface(format!(
+            "TX had {} outputs yet `get_o_indexes` returned {}",
+            tx.prefix().outputs.len(),
+            indexes.len()
+          )))?;
+        }
+        indexes[0]
+      };
+      *next_ringct_output_index = Some(first_output_index);
     }
   }
 
@@ -191,8 +208,23 @@ async fn expand<T: HttpTransport>(
   daemon: &MoneroDaemon<T>,
   block: Block,
 ) -> Result<UnvalidatedScannableBlock, InterfaceError> {
-  let transactions =
-    ProvidesUnvalidatedTransactions::pruned_transactions(daemon, &block.transactions)
+  /*
+    Request the miner transaction alongside the block's transactions so we also fetch its output
+    indexes, as the miner transaction should have the first RingCT output within this block. The
+    fetched miner transaction is solely used for its output indexes, as we already have it within
+    the block.
+
+    We only request the miner transaction if it's a v2 transaction, as v1 transactions cannot
+    create RingCT outputs, making their output indexes (which are per-amount) irrelevant to us.
+  */
+  let miner_tx_is_v2 = matches!(block.miner_transaction(), Transaction::V2 { .. });
+  let mut hashes = Vec::with_capacity(block.transactions.len().saturating_add(1));
+  if miner_tx_is_v2 {
+    hashes.push(block.miner_transaction().hash());
+  }
+  hashes.extend(block.transactions.iter().copied());
+  let txs =
+    ProvidesUnvalidatedTransactions::pruned_transactions_with_output_indexes(daemon, &hashes)
       .await
       .map_err(|e| match e {
         TransactionsError::InterfaceError(e) => e,
@@ -204,6 +236,20 @@ async fn expand<T: HttpTransport>(
             " requesting a pruned transaction",
         ),
       })?;
+
+  let mut txs = txs.into_iter();
+  let miner_output_indexes = if miner_tx_is_v2 {
+    let Some((_, miner_output_indexes)) = txs.next() else {
+      Err(InterfaceError::InvalidInterface(
+        "daemon didn't return the miner transaction despite requesting it".to_owned(),
+      ))?
+    };
+    miner_output_indexes
+  } else {
+    None
+  };
+  let (transactions, output_indexes): (Vec<_>, Vec<_>) = txs.unzip();
+
   let mut next_ringct_output_index = None;
   let mut output_index_for_first_ringct_output = None;
   update_output_index_with_fetch(
@@ -212,15 +258,19 @@ async fn expand<T: HttpTransport>(
     &mut output_index_for_first_ringct_output,
     block.miner_transaction().hash(),
     block.miner_transaction(),
+    miner_output_indexes.as_deref(),
   )
   .await?;
-  for (hash, transaction) in block.transactions.iter().zip(&transactions) {
+  for (hash, (transaction, output_indexes)) in
+    block.transactions.iter().zip(transactions.iter().zip(output_indexes.iter()))
+  {
     update_output_index_with_fetch(
       daemon,
       &mut next_ringct_output_index,
       &mut output_index_for_first_ringct_output,
       *hash,
       transaction.as_ref(),
+      output_indexes.as_deref(),
     )
     .await?;
   }

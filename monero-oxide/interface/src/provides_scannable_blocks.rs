@@ -46,8 +46,6 @@ pub trait ExpandToScannableBlock: ProvidesTransactions + ProvidesOutputs {
     block: Block,
   ) -> impl Send + Future<Output = Result<ScannableBlock, TransactionsError>> {
     async move {
-      let transactions = self.pruned_transactions(&block.transactions).await?;
-
       /*
         Requesting the output index for each output we sucessfully scan would cause a loss of
         privacy. We could instead request the output indexes for all outputs we scan, yet this
@@ -86,29 +84,91 @@ pub trait ExpandToScannableBlock: ProvidesTransactions + ProvidesOutputs {
              /src/cryptonote_core/blockchain.cpp#L3417
       */
 
+      /*
+        Request the miner transaction alongside the block's transactions so we also fetch its
+        output indexes, as the miner transaction should have the first RingCT output within this
+        block. The fetched miner transaction is solely used for its output indexes, as we already
+        have it within the block.
+
+        We only request the miner transaction if it's a v2 transaction, as v1 transactions
+        cannot create RingCT outputs (as noted above), making their output indexes (which are
+        per-amount) irrelevant to us.
+      */
+      let miner_tx_hash = block.miner_transaction().hash();
+      let miner_tx_is_v2 = matches!(block.miner_transaction(), Transaction::V2 { .. });
+      let mut hashes = Vec::with_capacity(block.transactions.len().saturating_add(1));
+      if miner_tx_is_v2 {
+        hashes.push(miner_tx_hash);
+      }
+      hashes.extend(block.transactions.iter().copied());
+      let all_transactions =
+        <Self as ProvidesTransactions>::pruned_transactions_with_output_indexes(self, &hashes)
+          .await?;
+      let (miner_output_indexes, transactions_with_output_indexes) = if miner_tx_is_v2 {
+        let Some(((_, miner_output_indexes), transactions)) = all_transactions.split_first() else {
+          Err(TransactionsError::InterfaceError(InterfaceError::InvalidInterface(
+            "interface didn't return the miner transaction despite requesting it".to_owned(),
+          )))?
+        };
+        (miner_output_indexes.as_deref(), transactions)
+      } else {
+        (None, all_transactions.as_slice())
+      };
+
       // Get the index for the first output
       let mut output_index_for_first_ringct_output = None;
-      let miner_tx_hash = block.miner_transaction().hash();
       let miner_tx = Transaction::<Pruned>::from(block.miner_transaction().clone());
-      for (hash, tx) in core::iter::once((&miner_tx_hash, &miner_tx))
-        .chain(block.transactions.iter().zip(&transactions))
+      for (hash, tx, output_indexes) in
+        core::iter::once((&miner_tx_hash, &miner_tx, miner_output_indexes)).chain(
+          block
+            .transactions
+            .iter()
+            .zip(transactions_with_output_indexes)
+            .map(|(hash, (tx, output_indexes))| (hash, tx, output_indexes.as_deref())),
+        )
       {
         // If this isn't a RingCT output, or there are no outputs, move to the next TX
         if (!matches!(tx, Transaction::V2 { .. })) || tx.prefix().outputs.is_empty() {
           continue;
         }
 
-        let index =
+        /*
+          The interface should provide the output indexes alongside the transaction, saving us
+          from having to fetch them. If it didn't provide them, fetch them.
+        */
+        let index = if let Some(output_indexes) = output_indexes {
+          if tx.prefix().outputs.len() != output_indexes.len() {
+            Err(InterfaceError::InvalidInterface(format!(
+              "TX had {} outputs yet {} output indexes were provided",
+              tx.prefix().outputs.len(),
+              output_indexes.len()
+            )))?;
+          }
+          *output_indexes.first().ok_or_else(|| {
+            InterfaceError::InvalidInterface(
+              "provided output indexes for a TX with outputs yet provided none".to_owned(),
+            )
+          })?
+        } else {
           *ProvidesOutputs::output_indexes(self, *hash).await?.first().ok_or_else(|| {
             InterfaceError::InvalidInterface(
               "requested output indexes for a TX with outputs and got none".to_owned(),
             )
-          })?;
+          })?
+        };
         output_index_for_first_ringct_output = Some(index);
         break;
       }
 
-      Ok(ScannableBlock { block, transactions, output_index_for_first_ringct_output })
+      Ok(ScannableBlock {
+        block,
+        transactions: all_transactions
+          .into_iter()
+          .skip(usize::from(miner_tx_is_v2))
+          .map(|(tx, _)| tx)
+          .collect(),
+        output_index_for_first_ringct_output,
+      })
     }
   }
 }

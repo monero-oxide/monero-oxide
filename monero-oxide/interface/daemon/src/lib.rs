@@ -431,6 +431,15 @@ mod provides_transaction {
     as_hex: String,
     pruned_as_hex: String,
     prunable_hash: String,
+    /*
+      This is only serialized for transactions which aren't in the mempool.
+
+      https://github.com/monero-project/monero/blob/cc73fe71162d564ffda8e549b79a350bca53c454
+        /src/rpc/core_rpc_server_commands_defs.h#L403
+      https://github.com/monero-project/monero/blob/cc73fe71162d564ffda8e549b79a350bca53c454
+        /src/rpc/core_rpc_server_commands_defs.h#L415-L420
+    */
+    output_indices: Option<Vec<u64>>,
   }
   #[derive(Deserialize)]
   struct TransactionsResponse {
@@ -512,6 +521,25 @@ mod provides_transaction {
     ) -> impl Send + Future<Output = Result<Vec<PrunedTransactionWithPrunableHash>, TransactionsError>>
     {
       async move {
+        Ok(
+          <Self as ProvidesUnvalidatedTransactions>::pruned_transactions_with_output_indexes(
+            self, hashes,
+          )
+          .await?
+          .into_iter()
+          .map(|(tx, _)| tx)
+          .collect(),
+        )
+      }
+    }
+
+    fn pruned_transactions_with_output_indexes(
+      &self,
+      hashes: &[[u8; 32]],
+    ) -> impl Send + Future<
+      Output = Result<Vec<UnvalidatedPrunedTransactionWithOutputIndexes>, TransactionsError>,
+    > {
+      async move {
         let mut hashes_hex = hashes.iter().map(hex::encode).collect::<Vec<_>>();
         let mut all_txs = Vec::with_capacity(hashes.len());
         while !hashes_hex.is_empty() {
@@ -539,7 +567,7 @@ mod provides_transaction {
         }
 
         all_txs
-          .iter()
+          .into_iter()
           .map(|res| {
             let buf = rpc_hex(&res.pruned_as_hex)?;
             let mut buf = buf.as_slice();
@@ -557,12 +585,13 @@ mod provides_transaction {
             let prunable_hash = (!matches!(tx, Transaction::V1 { .. }))
               .then(|| hash_hex(&res.prunable_hash))
               .transpose()?;
-            Ok(
+            Ok((
               PrunedTransactionWithPrunableHash::new(tx, prunable_hash)
                 .expect(
                   "couldn't create `PrunedTransactionWithPrunableHash` despite providing prunable hash if version != 1"
-                )
-            )
+                ),
+              res.output_indices,
+            ))
           })
           .collect()
       }
