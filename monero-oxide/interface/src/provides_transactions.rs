@@ -64,6 +64,27 @@ impl AsRef<Transaction<Pruned>> for PrunedTransactionWithPrunableHash {
   }
 }
 
+/// An unvalidated pruned transaction alongside its output indexes, if the interface provided
+/// them.
+#[derive(Clone, Debug)]
+pub struct UnvalidatedPrunedTransactionWithOutputIndexes {
+  /// The transaction.
+  pub transaction: PrunedTransactionWithPrunableHash,
+  /// The output indexes of the transaction's outputs, if the interface provided them alongside
+  /// the transaction itself.
+  pub output_indexes: Option<Vec<u64>>,
+}
+
+/// A pruned transaction alongside its output indexes, if the interface provided them.
+#[derive(Clone, Debug)]
+pub struct PrunedTransactionWithOutputIndexes {
+  /// The transaction.
+  pub transaction: Transaction<Pruned>,
+  /// The output indexes of the transaction's outputs, if the interface provided them alongside
+  /// the transaction itself.
+  pub output_indexes: Option<Vec<u64>>,
+}
+
 /// An error when fetching transactions.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
 pub enum TransactionsError {
@@ -88,7 +109,9 @@ impl From<InterfaceError> for TransactionsError {
 ///
 /// This provides all its methods yet (`transactions` || `transaction`) &&
 /// (`pruned_transactions` || `pruned_transaction`) MUST be overriden, ideally the batch
-/// methods.
+/// methods. An implementation which serves `pruned_transactions` by delegating to
+/// `pruned_transactions_with_output_indexes` MUST also override the latter, or the pair
+/// will recurse into each other.
 #[rustfmt::skip]
 pub trait ProvidesUnvalidatedTransactions: Sync {
   /// Get transactions.
@@ -121,6 +144,32 @@ pub trait ProvidesUnvalidatedTransactions: Sync {
         txs.push(self.pruned_transaction(*hash).await?);
       }
       Ok(txs)
+    }
+  }
+
+  /// Get pruned transactions alongside their output indexes.
+  ///
+  /// This returns the correct amount of transactions, deserialized, without further validation.
+  /// The output indexes are `None` for each transaction the interface didn't provide the output
+  /// indexes of alongside the transaction itself.
+  fn pruned_transactions_with_output_indexes(
+    &self,
+    hashes: &[[u8; 32]],
+  ) -> impl Send + Future<
+    Output = Result<Vec<UnvalidatedPrunedTransactionWithOutputIndexes>, TransactionsError>,
+  > {
+    async move {
+      Ok(
+        self
+          .pruned_transactions(hashes)
+          .await?
+          .into_iter()
+          .map(|transaction| UnvalidatedPrunedTransactionWithOutputIndexes {
+            transaction,
+            output_indexes: None,
+          })
+          .collect(),
+      )
     }
   }
 
@@ -183,6 +232,33 @@ pub trait ProvidesTransactions: Sync {
     &self,
     hashes: &[[u8; 32]],
   ) -> impl Send + Future<Output = Result<Vec<Transaction<Pruned>>, TransactionsError>>;
+
+  /// Get pruned transactions alongside their output indexes.
+  ///
+  /// This returns all of the requested deserialized transactions, ensuring they're the requested
+  /// transactions. The output indexes are `None` for each transaction the interface didn't
+  /// provide the output indexes of alongside the transaction itself.
+  #[rustfmt::skip]
+  fn pruned_transactions_with_output_indexes(
+    &self,
+    hashes: &[[u8; 32]],
+  ) -> impl Send + Future<
+    Output = Result<Vec<PrunedTransactionWithOutputIndexes>, TransactionsError>,
+  > {
+    async move {
+      Ok(
+        self
+          .pruned_transactions(hashes)
+          .await?
+          .into_iter()
+          .map(|transaction| PrunedTransactionWithOutputIndexes {
+            transaction,
+            output_indexes: None,
+          })
+          .collect(),
+      )
+    }
+  }
 
   /// Get a transaction.
   ///
@@ -291,6 +367,36 @@ impl<P: ProvidesUnvalidatedTransactions> ProvidesTransactions for P {
       let unvalidated =
         <P as ProvidesUnvalidatedTransactions>::pruned_transactions(self, hashes).await?;
       validate_pruned_transactions(self, unvalidated, hashes).await
+    }
+  }
+
+  #[rustfmt::skip]
+  fn pruned_transactions_with_output_indexes(
+    &self,
+    hashes: &[[u8; 32]],
+  ) -> impl Send + Future<
+    Output = Result<Vec<PrunedTransactionWithOutputIndexes>, TransactionsError>,
+  > {
+    async move {
+      let unvalidated =
+        <P as ProvidesUnvalidatedTransactions>::pruned_transactions_with_output_indexes(
+          self, hashes,
+        )
+        .await?;
+      let output_indexes: Vec<_> = unvalidated
+        .iter()
+        .map(|tx| tx.output_indexes.clone())
+        .collect();
+      let transactions: Vec<_> = unvalidated.into_iter().map(|tx| tx.transaction).collect();
+      let txs = validate_pruned_transactions(self, transactions, hashes).await?;
+      Ok(txs
+        .into_iter()
+        .zip(output_indexes)
+        .map(|(transaction, output_indexes)| PrunedTransactionWithOutputIndexes {
+          transaction,
+          output_indexes,
+        })
+        .collect())
     }
   }
 
