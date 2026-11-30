@@ -527,7 +527,7 @@ mod provides_transaction {
           )
           .await?
           .into_iter()
-          .map(|(tx, _)| tx)
+          .map(|tx| tx.transaction)
           .collect(),
         )
       }
@@ -585,13 +585,13 @@ mod provides_transaction {
             let prunable_hash = (!matches!(tx, Transaction::V1 { .. }))
               .then(|| hash_hex(&res.prunable_hash))
               .transpose()?;
-            Ok((
-              PrunedTransactionWithPrunableHash::new(tx, prunable_hash)
+            Ok(UnvalidatedPrunedTransactionWithOutputIndexes {
+              transaction: PrunedTransactionWithPrunableHash::new(tx, prunable_hash)
                 .expect(
                   "couldn't create `PrunedTransactionWithPrunableHash` despite providing prunable hash if version != 1"
                 ),
-              res.output_indices,
-            ))
+              output_indexes: res.output_indices,
+            })
           })
           .collect()
       }

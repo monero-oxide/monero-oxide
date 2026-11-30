@@ -1,5 +1,5 @@
 use core::{ops::RangeInclusive, future::Future};
-use alloc::{borrow::ToOwned as _, format, vec, vec::Vec};
+use alloc::{borrow::ToOwned as _, vec, vec::Vec};
 
 use monero_oxide::{
   transaction::{PotentiallyPruned, Transaction},
@@ -171,33 +171,11 @@ async fn update_output_index_with_fetch<P: PotentiallyPruned, T: HttpTransport>(
   output_indexes: Option<&[u64]>,
 ) -> Result<(), InterfaceError> {
   if !matches!(tx, Transaction::V1 { .. }) {
-    // If we don't currently have the initial output index, resolve it via this transaction
+    // If we don't currently have the initial output index, resolve it via this transaction,
+    // from the indexes provided alongside it or fetched when the daemon didn't provide them
     if next_ringct_output_index.is_none() && (!tx.prefix().outputs.is_empty()) {
-      /*
-        Use the output indexes provided alongside the transaction, fetching them if the daemon
-        didn't provide them.
-      */
-      let first_output_index = if let Some(output_indexes) = output_indexes {
-        if tx.prefix().outputs.len() != output_indexes.len() {
-          Err(InterfaceError::InvalidInterface(format!(
-            "TX had {} outputs yet {} output indexes were provided",
-            tx.prefix().outputs.len(),
-            output_indexes.len()
-          )))?;
-        }
-        output_indexes[0]
-      } else {
-        let indexes = <MoneroDaemon<T> as ProvidesOutputs>::output_indexes(daemon, tx_hash).await?;
-        if tx.prefix().outputs.len() != indexes.len() {
-          Err(InterfaceError::InvalidInterface(format!(
-            "TX had {} outputs yet `get_o_indexes` returned {}",
-            tx.prefix().outputs.len(),
-            indexes.len()
-          )))?;
-        }
-        indexes[0]
-      };
-      *next_ringct_output_index = Some(first_output_index);
+      *next_ringct_output_index =
+        Some(first_output_index(daemon, tx_hash, tx.prefix().outputs.len(), output_indexes).await?);
     }
   }
 
@@ -217,10 +195,11 @@ async fn expand<T: HttpTransport>(
     We only request the miner transaction if it's a v2 transaction, as v1 transactions cannot
     create RingCT outputs, making their output indexes (which are per-amount) irrelevant to us.
   */
+  let miner_tx_hash = block.miner_transaction().hash();
   let miner_tx_is_v2 = matches!(block.miner_transaction(), Transaction::V2 { .. });
   let mut hashes = Vec::with_capacity(block.transactions.len().saturating_add(1));
   if miner_tx_is_v2 {
-    hashes.push(block.miner_transaction().hash());
+    hashes.push(miner_tx_hash);
   }
   hashes.extend(block.transactions.iter().copied());
   let txs =
@@ -239,16 +218,17 @@ async fn expand<T: HttpTransport>(
 
   let mut txs = txs.into_iter();
   let miner_output_indexes = if miner_tx_is_v2 {
-    let Some((_, miner_output_indexes)) = txs.next() else {
+    let Some(miner) = txs.next() else {
       Err(InterfaceError::InvalidInterface(
         "daemon didn't return the miner transaction despite requesting it".to_owned(),
       ))?
     };
-    miner_output_indexes
+    miner.output_indexes
   } else {
     None
   };
-  let (transactions, output_indexes): (Vec<_>, Vec<_>) = txs.unzip();
+  let (transactions, output_indexes): (Vec<_>, Vec<_>) =
+    txs.map(|tx| (tx.transaction, tx.output_indexes)).unzip();
 
   let mut next_ringct_output_index = None;
   let mut output_index_for_first_ringct_output = None;
@@ -256,7 +236,7 @@ async fn expand<T: HttpTransport>(
     daemon,
     &mut next_ringct_output_index,
     &mut output_index_for_first_ringct_output,
-    block.miner_transaction().hash(),
+    miner_tx_hash,
     block.miner_transaction(),
     miner_output_indexes.as_deref(),
   )

@@ -105,12 +105,12 @@ pub trait ExpandToScannableBlock: ProvidesTransactions + ProvidesOutputs {
         <Self as ProvidesTransactions>::pruned_transactions_with_output_indexes(self, &hashes)
           .await?;
       let (miner_output_indexes, transactions_with_output_indexes) = if miner_tx_is_v2 {
-        let Some(((_, miner_output_indexes), transactions)) = all_transactions.split_first() else {
+        let Some((miner, transactions)) = all_transactions.split_first() else {
           Err(TransactionsError::InterfaceError(InterfaceError::InvalidInterface(
             "interface didn't return the miner transaction despite requesting it".to_owned(),
           )))?
         };
-        (miner_output_indexes.as_deref(), transactions)
+        (miner.output_indexes.as_deref(), transactions)
       } else {
         (None, all_transactions.as_slice())
       };
@@ -124,7 +124,7 @@ pub trait ExpandToScannableBlock: ProvidesTransactions + ProvidesOutputs {
             .transactions
             .iter()
             .zip(transactions_with_output_indexes)
-            .map(|(hash, (tx, output_indexes))| (hash, tx, output_indexes.as_deref())),
+            .map(|(hash, tx)| (hash, &tx.transaction, tx.output_indexes.as_deref())),
         )
       {
         // If this isn't a RingCT output, or there are no outputs, move to the next TX
@@ -132,31 +132,8 @@ pub trait ExpandToScannableBlock: ProvidesTransactions + ProvidesOutputs {
           continue;
         }
 
-        /*
-          The interface should provide the output indexes alongside the transaction, saving us
-          from having to fetch them. If it didn't provide them, fetch them.
-        */
-        let index = if let Some(output_indexes) = output_indexes {
-          if tx.prefix().outputs.len() != output_indexes.len() {
-            Err(InterfaceError::InvalidInterface(format!(
-              "TX had {} outputs yet {} output indexes were provided",
-              tx.prefix().outputs.len(),
-              output_indexes.len()
-            )))?;
-          }
-          *output_indexes.first().ok_or_else(|| {
-            InterfaceError::InvalidInterface(
-              "provided output indexes for a TX with outputs yet provided none".to_owned(),
-            )
-          })?
-        } else {
-          *ProvidesOutputs::output_indexes(self, *hash).await?.first().ok_or_else(|| {
-            InterfaceError::InvalidInterface(
-              "requested output indexes for a TX with outputs and got none".to_owned(),
-            )
-          })?
-        };
-        output_index_for_first_ringct_output = Some(index);
+        output_index_for_first_ringct_output =
+          Some(first_output_index(self, *hash, tx.prefix().outputs.len(), output_indexes).await?);
         break;
       }
 
@@ -165,7 +142,7 @@ pub trait ExpandToScannableBlock: ProvidesTransactions + ProvidesOutputs {
         transactions: all_transactions
           .into_iter()
           .skip(usize::from(miner_tx_is_v2))
-          .map(|(tx, _)| tx)
+          .map(|tx| tx.transaction)
           .collect(),
         output_index_for_first_ringct_output,
       })
@@ -363,4 +340,36 @@ impl<P: ProvidesTransactions + ProvidesUnvalidatedScannableBlocks> ProvidesScann
       validate_scannable_block(self, block).await
     }
   }
+}
+
+/// Resolve the first output index of a transaction, from the indexes the interface provided
+/// alongside the transaction when it has them, or by fetching the indexes of the transaction
+/// when it didn't.
+///
+/// The transaction is described by its hash and its output count, which the caller checked is
+/// not zero.
+pub async fn first_output_index<D: ProvidesOutputs + ?Sized>(
+  daemon: &D,
+  hash: [u8; 32],
+  output_count: usize,
+  provided: Option<&[u64]>,
+) -> Result<u64, InterfaceError> {
+  let indexes = if let Some(provided) = provided {
+    if output_count != provided.len() {
+      Err(InterfaceError::InvalidInterface(format!(
+        "TX had {} outputs yet {} output indexes were provided",
+        output_count,
+        provided.len()
+      )))?;
+    }
+    provided
+  } else {
+    &ProvidesOutputs::output_indexes(daemon, hash).await?
+  };
+  // the indexes were checked to match the outputs, which the caller checked are not empty
+  Ok(*indexes.first().ok_or_else(|| {
+    InterfaceError::InvalidInterface(
+      "fetched output indexes for a TX with outputs and got none".to_owned(),
+    )
+  })?)
 }

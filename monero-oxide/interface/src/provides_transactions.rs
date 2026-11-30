@@ -66,11 +66,24 @@ impl AsRef<Transaction<Pruned>> for PrunedTransactionWithPrunableHash {
 
 /// An unvalidated pruned transaction alongside its output indexes, if the interface provided
 /// them.
-pub type UnvalidatedPrunedTransactionWithOutputIndexes =
-  (PrunedTransactionWithPrunableHash, Option<Vec<u64>>);
+#[derive(Clone, Debug)]
+pub struct UnvalidatedPrunedTransactionWithOutputIndexes {
+  /// The transaction.
+  pub transaction: PrunedTransactionWithPrunableHash,
+  /// The output indexes of the transaction's outputs, if the interface provided them alongside
+  /// the transaction itself.
+  pub output_indexes: Option<Vec<u64>>,
+}
 
 /// A pruned transaction alongside its output indexes, if the interface provided them.
-pub type PrunedTransactionWithOutputIndexes = (Transaction<Pruned>, Option<Vec<u64>>);
+#[derive(Clone, Debug)]
+pub struct PrunedTransactionWithOutputIndexes {
+  /// The transaction.
+  pub transaction: Transaction<Pruned>,
+  /// The output indexes of the transaction's outputs, if the interface provided them alongside
+  /// the transaction itself.
+  pub output_indexes: Option<Vec<u64>>,
+}
 
 /// An error when fetching transactions.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
@@ -96,7 +109,9 @@ impl From<InterfaceError> for TransactionsError {
 ///
 /// This provides all its methods yet (`transactions` || `transaction`) &&
 /// (`pruned_transactions` || `pruned_transaction`) MUST be overriden, ideally the batch
-/// methods.
+/// methods. An implementation which serves `pruned_transactions` by delegating to
+/// `pruned_transactions_with_output_indexes` MUST also override the latter, or the pair
+/// will recurse into each other.
 #[rustfmt::skip]
 pub trait ProvidesUnvalidatedTransactions: Sync {
   /// Get transactions.
@@ -149,7 +164,10 @@ pub trait ProvidesUnvalidatedTransactions: Sync {
           .pruned_transactions(hashes)
           .await?
           .into_iter()
-          .map(|tx| (tx, None))
+          .map(|transaction| UnvalidatedPrunedTransactionWithOutputIndexes {
+            transaction,
+            output_indexes: None,
+          })
           .collect(),
       )
     }
@@ -233,7 +251,10 @@ pub trait ProvidesTransactions: Sync {
           .pruned_transactions(hashes)
           .await?
           .into_iter()
-          .map(|tx| (tx, None))
+          .map(|transaction| PrunedTransactionWithOutputIndexes {
+            transaction,
+            output_indexes: None,
+          })
           .collect(),
       )
     }
@@ -362,9 +383,20 @@ impl<P: ProvidesUnvalidatedTransactions> ProvidesTransactions for P {
           self, hashes,
         )
         .await?;
-      let (unvalidated, output_indexes): (Vec<_>, Vec<_>) = unvalidated.into_iter().unzip();
-      let txs = validate_pruned_transactions(self, unvalidated, hashes).await?;
-      Ok(txs.into_iter().zip(output_indexes).collect())
+      let output_indexes: Vec<_> = unvalidated
+        .iter()
+        .map(|tx| tx.output_indexes.clone())
+        .collect();
+      let transactions: Vec<_> = unvalidated.into_iter().map(|tx| tx.transaction).collect();
+      let txs = validate_pruned_transactions(self, transactions, hashes).await?;
+      Ok(txs
+        .into_iter()
+        .zip(output_indexes)
+        .map(|(transaction, output_indexes)| PrunedTransactionWithOutputIndexes {
+          transaction,
+          output_indexes,
+        })
+        .collect())
     }
   }
 

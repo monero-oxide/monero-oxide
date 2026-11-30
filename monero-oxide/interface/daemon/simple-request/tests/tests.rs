@@ -202,3 +202,26 @@ async fn test_output_indexes_with_transaction_with_no_outputs() {
   );
 }
 */
+
+#[tokio::test]
+async fn test_expand_to_scannable_block_carries_the_first_output_index() {
+  let _guard = SEQUENTIAL.lock().await;
+
+  let rpc =
+    SimpleRequestTransport::new("http://monero:oxide@127.0.0.1:18081".to_owned()).await.unwrap();
+
+  // Mine a block so the chain tip is a fresh block whose miner transaction is v2 with an
+  // output, then expand it and check the threaded index equals the daemon's own answer
+  let (hashes, number) = rpc
+    .generate_blocks(&MoneroAddress::from_str(Network::Mainnet, ADDRESS).unwrap(), 1)
+    .await
+    .unwrap();
+  let block = rpc.block_by_number(number).await.unwrap();
+  let miner_tx_hash = block.miner_transaction().hash();
+  let scannable = rpc.expand_to_scannable_block(block).await.unwrap();
+  assert_eq!(scannable.block.hash(), hashes[0]);
+  assert_eq!(
+    scannable.output_index_for_first_ringct_output,
+    Some(rpc.output_indexes(miner_tx_hash).await.unwrap()[0])
+  );
+}
