@@ -570,7 +570,7 @@ mod ed25519 {
 
   use dalek_ff_group::{FieldElement, EdwardsPoint};
 
-  use crate::{Projective, Interpolator};
+  use crate::{Interpolator, Projective, barycentric::default_filter};
 
   impl crate::DivisorCurve for EdwardsPoint {
     type FieldElement = FieldElement;
@@ -594,7 +594,7 @@ mod ed25519 {
     type BorrowedInterpolator = &'static Interpolator<Self::FieldElement>;
     fn interpolator_for_scalar_mul() -> Self::BorrowedInterpolator {
       static PRECOMPUTE: LazyLock<Interpolator<FieldElement>> =
-        LazyLock::new(|| Interpolator::new(128));
+        LazyLock::new(|| Interpolator::new(128, default_filter));
       &*PRECOMPUTE
     }
 

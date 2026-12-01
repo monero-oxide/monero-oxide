@@ -96,7 +96,7 @@ impl<F: Field> Iterator for Degree1Evals<'_, F> {
   }
 }
 
-fn filter<F: Field>(x: F) -> bool {
+pub fn default_filter<F: Field>(x: F) -> bool {
   // To be on the curve is to be an square, which is true for 0 too, but
   // we make an exception for it.
   if x == F::ZERO {
@@ -108,7 +108,7 @@ fn filter<F: Field>(x: F) -> bool {
 }
 
 impl<F: PrimeField> Domain<F> {
-  fn new(size: usize) -> Self {
+  fn new(size: usize, domain_filter: impl Fn(F) -> bool) -> Self {
     let mut points: Vec<F> = Vec::with_capacity(size);
     let mut jumps: Vec<usize> = Vec::with_capacity(size);
 
@@ -117,7 +117,7 @@ impl<F: PrimeField> Domain<F> {
         break;
       }
       let x = F::from(i);
-      if filter(x) {
+      if domain_filter(x) {
         points.push(x);
         jumps.push(0);
       } else {
@@ -150,10 +150,10 @@ impl<F: PrimeField> Weights<F> {
     poly
   }
 
-  fn new(domain_size: usize) -> Self {
+  fn new(domain_size: usize, domain_filter: impl Fn(F) -> bool) -> Self {
     assert_ne!(domain_size, 0);
 
-    let domain = Domain::new(domain_size);
+    let domain = Domain::new(domain_size, domain_filter);
 
     let mut weights = Vec::new();
 
@@ -203,9 +203,9 @@ impl<F: PrimeField> Interpolator<F> {
   /// Create a new box eligible for Lagrange interpolation.
   ///
   /// This may panic if the degree is `usize::MAX`.
-  pub fn new(degree: usize) -> Self {
+  pub fn new(degree: usize, domain_filter: impl Fn(F) -> bool) -> Self {
     let domain_size = degree + 1;
-    let weights = Weights::new(domain_size);
+    let weights = Weights::new(domain_size, domain_filter);
     let mut lagrange_polys = Vec::with_capacity(domain_size);
     for i in 0 .. domain_size {
       let li = weights.li(i);
@@ -307,7 +307,7 @@ fn interpolation() {
       *eval = Scalar::random(&mut OsRng);
     }
 
-    let interpolator = Interpolator::new(i - 1);
+    let interpolator = Interpolator::new(i - 1, default_filter);
 
     let coeffs =
       UnivariatePoly(interpolator.interpolate(&evals).unwrap().into_iter().rev().collect());
