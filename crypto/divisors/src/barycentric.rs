@@ -96,11 +96,35 @@ impl<F: Field> Iterator for Degree1Evals<'_, F> {
   }
 }
 
+fn filter<F: Field>(x: F) -> bool {
+  // To be on the curve is to be an square, which is true for 0 too, but
+  // we make an exception for it.
+  if x == F::ZERO {
+    true
+  } else {
+    let is_square: bool = x.sqrt().is_some().into();
+    !is_square
+  }
+}
+
 impl<F: PrimeField> Domain<F> {
   fn new(size: usize) -> Self {
-    let points = (0..(size as u64)).map(F::from).collect();
+    let mut points: Vec<F> = Vec::with_capacity(size);
+    let mut jumps: Vec<usize> = Vec::with_capacity(size);
 
-    let jumps = vec![0; size];
+    for i in successors(Some(0u64), |x| Some(x + 1)) {
+      if points.len() == size {
+        break;
+      }
+      let x = F::from(i);
+      if filter(x) {
+        points.push(x);
+        jumps.push(0);
+      } else {
+        *jumps.last_mut().unwrap() += 1;
+      }
+    }
+
     Self { points, jumps, size }
   }
 
