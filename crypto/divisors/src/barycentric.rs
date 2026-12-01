@@ -108,6 +108,13 @@ pub fn default_filter<F: Field>(x: F) -> bool {
   }
 }
 
+/// Accepts points not in a curve y^2 = x^3 + x + b
+pub fn in_curve_filter<F: Field>(b: F, x: F) -> bool {
+  let yy = x.square() * x + x + b;
+  let is_square: bool = yy.sqrt().is_some().into();
+  !is_square
+}
+
 impl<F: PrimeField> Domain<F> {
   fn new(size: usize, domain_filter: impl Fn(F) -> bool) -> Self {
     let mut points: Vec<F> = Vec::with_capacity(size);

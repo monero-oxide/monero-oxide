@@ -18,7 +18,7 @@ use group::{
 };
 
 mod barycentric;
-pub use barycentric::{Interpolator, default_filter};
+pub use barycentric::{Interpolator, default_filter, in_curve_filter};
 
 mod divisor;
 use divisor::{SmallDivisor, Divisor};
