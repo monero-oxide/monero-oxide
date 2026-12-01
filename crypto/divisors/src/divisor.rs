@@ -4,7 +4,7 @@ use std_shims::{vec, vec::Vec};
 use subtle::{Choice, ConditionallySelectable, CtOption};
 use ff::{PrimeField, BatchInvert as _};
 
-use crate::barycentric::Interpolator;
+use crate::barycentric::{Domain, Interpolator};
 
 #[derive(Debug, Clone)]
 pub(super) struct Evals<F: PrimeField> {
@@ -21,16 +21,8 @@ impl<F: PrimeField> Evals<F> {
     self.evals.len()
   }
 
-  fn from_degree_1(coeff: F, constant: F, amount_of_evals: usize) -> Self {
-    let mut evals = Vec::with_capacity(amount_of_evals);
-    if amount_of_evals == 0 {
-      return Evals { evals, degree: 1 };
-    }
-    let mut last_eval = constant;
-    for _ in 0 .. amount_of_evals {
-      evals.push(last_eval);
-      last_eval += coeff;
-    }
+  fn from_degree_1(coeff: F, constant: F, domain: &Domain<F>) -> Self {
+    let evals = domain.degree_1_evals(coeff, constant).take(domain.size).collect();
     Self { evals, degree: 1 }
   }
 
@@ -96,11 +88,11 @@ impl<F: PrimeField> Div<Evals<F>> for Divisor<F> {
 }
 
 impl<F: PrimeField> Divisor<F> {
-  pub(super) fn compute_modulus(a: F, b: F, amount_of_evals: usize) -> Evals<F> {
+  pub(super) fn compute_modulus(a: F, b: F, domain: &Domain<F>) -> Evals<F> {
     // x^3 + ax + b
-    let mut evals = Vec::with_capacity(amount_of_evals);
-    for i in 0 .. amount_of_evals {
-      let x = F::from(u64::try_from(i).unwrap());
+    let mut evals = Vec::with_capacity(domain.size);
+    for x in &domain.points {
+      let x = *x;
       let cube = x.square() * x;
       let ax = x * a;
       evals.push(cube + ax + b);
@@ -108,10 +100,10 @@ impl<F: PrimeField> Divisor<F> {
     Evals::new(evals, 3)
   }
 
-  pub(super) fn from_small(small: SmallDivisor<F>, modulus: &Evals<F>) -> Self {
+  pub(super) fn from_small(small: SmallDivisor<F>, modulus: &Evals<F>, domain: &Domain<F>) -> Self {
     let SmallDivisor { x_coefficient, zero_coefficient, y_coefficient } = small;
     let evals = modulus.len();
-    let a = Evals::from_degree_1(x_coefficient, zero_coefficient, evals);
+    let a = Evals::from_degree_1(x_coefficient, zero_coefficient, domain);
     let b = Evals::from_degree_0(y_coefficient, evals);
     Self { a, b }
   }
@@ -176,25 +168,25 @@ impl<F: PrimeField> Divisor<F> {
     self
   }
 
-  fn mul_mod_small(mut self, rhs: SmallDivisor<F>, modulus: &Evals<F>) -> Self {
+  fn mul_mod_small(mut self, rhs: SmallDivisor<F>, modulus: &Evals<F>, domain: &Domain<F>) -> Self {
     debug_assert_eq!(self.a.len(), self.b.len());
 
     let len = self.a.len();
 
     let degree_after_multiplication = self.degree_after_multiplication(1, 0);
     // constant term for x = 0
-    let mut a2 = rhs.zero_coefficient;
+    let mut a2 = domain.degree_1_evals(rhs.x_coefficient, rhs.zero_coefficient);
     let b2 = rhs.y_coefficient;
     for i in 0 .. len {
       let modulus = modulus.evals[i];
       let (a1, b1) = self.ab_mut(i);
+      let a2 = a2.next().unwrap();
       let a1a2 = *a1 * a2;
       let b1b2 = *b1 * b2;
       // (A1+B1)(A2+B2)
       let cross = (*a1 + *b1) * (a2 + b2);
       let b = cross - (a1a2 + b1b2);
       let a = a1a2 + b1b2 * modulus;
-      a2 += rhs.x_coefficient;
       *a1 = a;
       *b1 = b;
     }
@@ -204,19 +196,20 @@ impl<F: PrimeField> Divisor<F> {
   }
 
   /// Remove 2 points by dividing by `(x - x1) * (x - x2)`.
-  fn remove_diff(self, x1: CtOption<F>, x2: CtOption<F>) -> Self {
+  fn remove_diff(self, x1: CtOption<F>, x2: CtOption<F>, domain: &Domain<F>) -> Self {
     debug_assert_eq!(self.a.len(), self.b.len());
 
     let mut denominator = Vec::with_capacity(self.a.len());
-    let (mut x_l, mut x_r) = (F::ZERO, F::ZERO);
     let inc_l = F::from(u64::from(x1.is_some().unwrap_u8()));
     let inc_r = F::from(u64::from(x2.is_some().unwrap_u8()));
     let neg1 = -F::ONE;
     let (x1, x2) = (x1.unwrap_or(neg1), x2.unwrap_or(neg1));
-    for _ in 0 .. self.a.len() {
-      denominator.push((x_l - x1) * (x_r - x2));
-      x_l += inc_l;
-      x_r += inc_r;
+
+    let mut xl = domain.degree_1_evals(inc_l, -x1);
+    let mut xr = domain.degree_1_evals(inc_r, -x2);
+
+    for _ in 0..self.a.len() {
+      denominator.push(xl.next().unwrap() * xr.next().unwrap());
     }
     let denominator = Evals { evals: denominator, degree: 2 };
     self / denominator
@@ -227,11 +220,12 @@ impl<F: PrimeField> Divisor<F> {
     small: SmallDivisor<F>,
     denom: (CtOption<F>, CtOption<F>),
     modulus: &Evals<F>,
+    domain: &Domain<F>,
   ) -> Self {
     let [d0, d1] = divisors;
-    let numerator = d0.mul_mod(&d1, modulus).mul_mod_small(small, modulus);
+    let numerator = d0.mul_mod(&d1, modulus).mul_mod_small(small, modulus, domain);
     let (x1, x2) = denom;
-    numerator.remove_diff(x1, x2)
+    numerator.remove_diff(x1, x2, domain)
   }
 
   pub(super) fn interpolate(&self, interpolator: &Interpolator<F>) -> Option<[Vec<F>; 2]> {

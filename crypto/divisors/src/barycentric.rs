@@ -68,20 +68,60 @@ impl<F: Field> UnivariatePoly<F> {
   }
 }
 
+#[derive(Clone)]
+pub struct Domain<F: Field> {
+  pub points: Vec<F>,
+  pub jumps: Vec<usize>,
+  pub size: usize,
+}
+
+pub(crate) struct Degree1Evals<'a, F: Field> {
+  domain: &'a Domain<F>,
+  coeff: F,
+  next: usize,
+  current: F,
+}
+
+impl<F: Field> Iterator for Degree1Evals<'_, F> {
+  type Item = F;
+
+  fn next(&mut self) -> Option<Self::Item> {
+    let current = self.current;
+    for _ in 0..self.domain.jumps[self.next] {
+      self.current += self.coeff;
+    }
+    self.current += self.coeff;
+    self.next += 1;
+    Some(current)
+  }
+}
+
+impl<F: PrimeField> Domain<F> {
+  fn new(size: usize) -> Self {
+    let points = (0..(size as u64)).map(F::from).collect();
+
+    let jumps = vec![0; size];
+    Self { points, jumps, size }
+  }
+
+  pub(crate) fn degree_1_evals(&self, coefficient: F, constant: F) -> Degree1Evals<'_, F> {
+    Degree1Evals { domain: self, coeff: coefficient, next: 0, current: constant }
+  }
+}
+
 struct Weights<F: Field> {
-  inverted_weights: Vec<F>,
+  weight_inverses: Vec<F>,
+  domain: Domain<F>,
   l: UnivariatePoly<F>,
 }
 
 impl<F: PrimeField> Weights<F> {
-  /// P(x) = (x-0)(x-1)(x-2)...(x-domain_size - 1)
-  fn l(domain_size: usize) -> UnivariatePoly<F> {
-    assert_ne!(domain_size, 0);
+  fn l(domain: &Domain<F>) -> UnivariatePoly<F> {
+    assert_ne!(domain.size, 0);
 
     let mut poly = UnivariatePoly(vec![F::ONE]);
-    for i in 0 .. domain_size {
-      let i: F = F::from(u64::try_from(i).unwrap());
-      poly.mul_x_c(-i);
+    for point in &domain.points {
+      poly.mul_x_c(-*point);
     }
     poly
   }
@@ -89,40 +129,38 @@ impl<F: PrimeField> Weights<F> {
   fn new(domain_size: usize) -> Self {
     assert_ne!(domain_size, 0);
 
-    let start = Some(-F::ONE);
-    let diffs = successors(start, |prev| Some(*prev - F::ONE));
-    let diff_products = diffs.scan(F::ONE, |product, diff| {
-      *product *= diff;
-      Some(*product)
-    });
-    let mut diff_products: Vec<F> = diff_products.take(domain_size - 1).collect();
-    diff_products.reverse();
-    diff_products.push(F::ONE);
-    let diff_products_right = diff_products.into_iter();
+    let domain = Domain::new(domain_size);
 
-    let diffs = successors(Some(F::ONE), |prev| Some(*prev + F::ONE));
-    let diff_products_left = diffs.scan(F::ONE, |product, diff| {
-      *product *= diff;
-      Some(*product)
-    });
-    let diff_products_left = [F::ONE].into_iter().chain(diff_products_left);
+    let mut weights = Vec::new();
 
-    let weights: Vec<F> =
-      diff_products_left.zip(diff_products_right).map(|(left, right)| left * right).collect();
+    for i in 0..domain_size {
+      let mut weight = F::ONE;
+      let xi = domain.points[i];
+      for j in 0..i {
+        let xj = domain.points[j];
+        weight *= xi - xj;
+      }
+      for j in (i + 1)..domain_size {
+        let xj = domain.points[j];
+        weight *= xi - xj;
+      }
+      weights.push(weight);
+    }
 
-    let mut inverted_weights = weights.clone();
-    (&mut inverted_weights).batch_invert();
-    Weights { inverted_weights, l: Self::l(domain_size) }
+    let mut weight_inverses = weights;
+    (&mut weight_inverses).batch_invert();
+
+    Weights { weight_inverses, l: Self::l(&domain), domain }
   }
 
   fn li(&self, i: usize) -> UnivariatePoly<F> {
     ({
-      let i = -F::from(u64::try_from(i).unwrap());
-      let (li, rem) = self.l.clone().div_x_c(i);
-      // The `l` polynomial is the product of `x - i`, ensuring we can divide out `x - i`
+      let point = self.domain.points[i];
+      let (li, rem) = self.l.clone().div_x_c(-point);
+      // The `l` polynomial is the product of `x - x_i`, ensuring we can divide out `x - x_i`
       debug_assert_eq!(rem, F::ZERO);
       li
-    }) * self.inverted_weights[i]
+    }) * self.weight_inverses[i]
   }
 }
 
@@ -133,6 +171,7 @@ impl<F: PrimeField> Weights<F> {
 /// and the amount of evaluations provided MUST exceed the degree of the output polynomial.
 #[derive(Clone)]
 pub struct Interpolator<F: Field> {
+  domain: Domain<F>,
   lagrange_polys: Vec<UnivariatePoly<F>>,
 }
 
@@ -148,15 +187,11 @@ impl<F: PrimeField> Interpolator<F> {
       let li = weights.li(i);
       lagrange_polys.push(li);
     }
-    Self { lagrange_polys }
+    Self { lagrange_polys, domain: weights.domain }
   }
 
   pub(super) fn degree(&self) -> usize {
     self.lagrange_polys.len() - 1
-  }
-
-  pub(super) fn required_evaluations(&self) -> usize {
-    self.lagrange_polys.len()
   }
 
   /// Attempt to reconstruct the original polynomial via interpolation.
@@ -177,6 +212,10 @@ impl<F: PrimeField> Interpolator<F> {
       }
     }
     Some(poly)
+  }
+
+  pub(crate) fn domain(&self) -> &Domain<F> {
+    &self.domain
   }
 }
 
@@ -244,11 +283,15 @@ fn interpolation() {
       *eval = Scalar::random(&mut OsRng);
     }
 
-    let coeffs = UnivariatePoly(
-      Interpolator::new(i - 1).interpolate(&evals).unwrap().into_iter().rev().collect(),
-    );
-    for (i, eval) in evals.into_iter().enumerate() {
-      assert_eq!(coeffs.eval(Scalar::from(u64::try_from(i).unwrap())), eval);
+    let interpolator = Interpolator::new(i - 1);
+
+    let coeffs =
+      UnivariatePoly(interpolator.interpolate(&evals).unwrap().into_iter().rev().collect());
+
+    let domain = interpolator.domain();
+
+    for (eval, x) in evals.into_iter().zip(&domain.points) {
+      assert_eq!(coeffs.eval(*x), eval);
     }
   }
 }

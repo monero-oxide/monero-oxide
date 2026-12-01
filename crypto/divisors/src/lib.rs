@@ -293,13 +293,13 @@ pub fn new_divisor<C: DivisorCurve>(
 
   let points_len = points.len();
 
-  let modulus = Divisor::compute_modulus(C::a(), C::b(), interpolator.required_evaluations());
+  let modulus = Divisor::compute_modulus(C::a(), C::b(), interpolator.domain());
   // Create the initial set of divisors
   let mut divs = vec![];
   let mut all_lines = lines_and_denoms::<C>(points).into_iter();
   for _ in 0 .. ((points_len / 2) + (points_len % 2)) {
     let (line, _) = all_lines.next().unwrap();
-    divs.push(Divisor::<C::FieldElement>::from_small(line, &modulus));
+    divs.push(Divisor::<C::FieldElement>::from_small(line, &modulus, interpolator.domain()));
   }
 
   // Our Poly algorithm is leaky and will create an excessive amount of y x**j and x**j
@@ -337,7 +337,7 @@ pub fn new_divisor<C: DivisorCurve>(
 
       // Merge the two divisors
       let (line, denom) = all_lines.next().unwrap();
-      let merged = Divisor::merge([a_div, b_div], line, denom, &modulus);
+      let merged = Divisor::merge([a_div, b_div], line, denom, &modulus, interpolator.domain());
       next_divs.push(merged);
     }
 
