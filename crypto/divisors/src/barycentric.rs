@@ -96,6 +96,7 @@ impl<F: Field> Iterator for Degree1Evals<'_, F> {
   }
 }
 
+/// Acepts 0 and any non-square
 pub fn default_filter<F: Field>(x: F) -> bool {
   // To be on the curve is to be an square, which is true for 0 too, but
   // we make an exception for it.

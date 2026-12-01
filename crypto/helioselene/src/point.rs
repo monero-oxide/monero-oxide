@@ -429,7 +429,10 @@ macro_rules! curve {
       fn interpolator_for_scalar_mul() -> Self::BorrowedInterpolator {
         static PRECOMPUTE: std_shims::sync::LazyLock<ec_divisors::Interpolator<$Field>> =
           std_shims::sync::LazyLock::new(|| {
-            ec_divisors::Interpolator::new(usize::try_from(130).unwrap())
+            ec_divisors::Interpolator::new(
+              usize::try_from(130).unwrap(),
+              ec_divisors::default_filter,
+            )
           });
         &*PRECOMPUTE
       }
