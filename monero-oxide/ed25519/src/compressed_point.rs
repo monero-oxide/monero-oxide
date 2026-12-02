@@ -71,6 +71,12 @@ impl CompressedPoint {
     139, 101,  89, 112,  21,  55, 153, 175,  42, 234, 220, 159, 241, 173, 208, 234,
     108, 114,  81, 213,  65,  84, 207, 169,  44,  23,  58,  13, 211, 156,  31, 148,
   ]);
+  /// The `T` generator for the Monero protocol.
+  #[rustfmt::skip]
+  pub const T: Self = Self([
+    220, 66, 225, 211, 48, 123, 45, 75, 59,   2, 114, 154, 190,  87, 126,  35,
+     29, 121, 71, 129, 65, 203, 91, 49, 12, 169, 250, 110,  18, 118,  22, 163,
+  ]);
 
   /// Read a [`CompressedPoint`] without checking if this point can be decompressed.
   ///

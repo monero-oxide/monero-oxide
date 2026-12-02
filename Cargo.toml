@@ -1,6 +1,14 @@
 [workspace]
 resolver = "2"
 members = [
+  "crypto/helioselene",
+
+  "crypto/divisors",
+  "crypto/generalized-bulletproofs",
+  "crypto/fcmps/circuit-abstraction",
+  "crypto/fcmps/ec-gadgets",
+  "crypto/fcmps",
+
   "monero-oxide/io",
   "monero-oxide/ed25519",
   "monero-oxide/primitives",
@@ -9,6 +17,8 @@ members = [
   "monero-oxide/ringct/borromean",
   "monero-oxide/ringct/bulletproofs/generators",
   "monero-oxide/ringct/bulletproofs",
+  "monero-oxide/ringct/fcmp++/generators",
+  "monero-oxide/ringct/fcmp++",
   "monero-oxide",
 
   "monero-oxide/wallet/base58",
@@ -40,8 +50,15 @@ group = { opt-level = 3 }
 
 crypto-bigint = { opt-level = 3 }
 dalek-ff-group = { opt-level = 3 }
+helioselene = { opt-level = 3 }
 
 multiexp = { opt-level = 3 }
+
+ec-divisors = { opt-level = 3 }
+generalized-bulletproofs = { opt-level = 3 }
+generalized-bulletproofs-circuit-abstraction = { opt-level = 3 }
+generalized-bulletproofs-ec-gadgets = { opt-level = 3 }
+full-chain-membership-proofs = { opt-level = 3 }
 
 monero-io = { opt-level = 3 }
 monero-primitives = { opt-level = 3 }
@@ -50,7 +67,9 @@ monero-mlsag = { opt-level = 3 }
 monero-clsag = { opt-level = 3 }
 monero-borromean = { opt-level = 3 }
 monero-bulletproofs-generators = { opt-level = 3 }
-monero-bulletproofs = {opt-level = 3 }
+monero-bulletproofs = { opt-level = 3 }
+monero-fcmp-plus-plus-generators = { opt-level = 3 }
+monero-fcmp-plus-plus = { opt-level = 3 }
 monero-oxide = { opt-level = 3 }
 
 [profile.dev]

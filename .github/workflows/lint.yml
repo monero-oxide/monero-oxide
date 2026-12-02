@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - 'fcmp\+\+'
   pull_request:
   workflow_dispatch:
 
@@ -60,11 +61,9 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo deny
-        shell: bash
         run: cargo +1.97.1 install cargo-deny --version =0.20.2
 
       - name: Run cargo deny
-        shell: bash
         run: cargo deny -L error --all-features check --hide-inclusion-graph
 
   fmt:

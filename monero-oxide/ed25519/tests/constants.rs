@@ -2,7 +2,7 @@
 
 use sha3::{Digest as _, Keccak256};
 use curve25519_dalek::{constants::ED25519_BASEPOINT_POINT, edwards::CompressedEdwardsY};
-use monero_ed25519::{Scalar, CompressedPoint};
+use monero_ed25519::{Scalar, Point, CompressedPoint};
 
 #[test]
 fn constants() {
@@ -25,5 +25,10 @@ fn constants() {
         .compress()
         .to_bytes()
     )
+  );
+
+  assert_eq!(
+    CompressedPoint::T,
+    Point::hash(Keccak256::digest(b"Monero Generator T").into()).compress(),
   );
 }

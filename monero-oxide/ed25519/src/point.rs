@@ -1,6 +1,7 @@
 use subtle::{Choice, ConstantTimeEq, ConditionallySelectable};
 use zeroize::Zeroize;
 
+use blake2::digest::Update as _;
 use sha3::{Digest as _, Keccak256};
 
 use crate::CompressedPoint;
@@ -29,31 +30,7 @@ impl PartialEq for Point {
 }
 
 impl Point {
-  /// Sample a biased point via a hash function.
-  ///
-  /// This is comparable to Monero's `hash_to_ec` function.
-  ///
-  /// This achieves parity with https://github.com/monero-project/monero
-  ///   /blob/389e3ba1df4a6df4c8f9d116aa239d4c00f5bc78/src/crypto/crypto.cpp#L611, inlining the
-  /// `ge_fromfe_frombytes_vartime` function (https://github.com/monero-project/monero
-  ///   /blob/389e3ba1df4a6df4c8f9d116aa239d4c00f5bc78/src/crypto/crypto-ops.c#L2309). This
-  /// implementation runs in constant time.
-  ///
-  /// According to the original authors
-  /// (<https://web.archive.org/web/20201028121818/https://cryptonote.org/whitepaper.pdf>), this
-  /// would implement <https://arxiv.org/abs/0706.1448>. Shen Noether also describes the algorithm
-  /// (<https://web.getmonero.org/resources/research-lab/pubs/ge_fromfe.pdf>), yet without
-  /// reviewing its security and in a very straight-forward fashion.
-  ///
-  /// In reality, this implements Elligator 2 as detailed in
-  /// "Elligator: Elliptic-curve points indistinguishable from uniform random strings"
-  /// (<https://eprint.iacr.org/2013/325>). Specifically, Section 5.5 details the application of
-  /// Elligator 2 to Curve25519, after which the result is mapped to Ed25519.
-  ///
-  /// As this only applies Elligator 2 once, it's limited to a subset of points where a certain
-  /// derivative of their `u` coordinates (in Montgomery form) are quadratic residues. It's biased
-  /// accordingly. The yielded points SHOULD still have uniform relations to each other however.
-  pub fn biased_hash(bytes: [u8; 32]) -> Self {
+  fn elligator2_with_uniform_bytes_input(bytes: [u8; 32]) -> Self {
     use crypto_bigint::{Encoding as _, modular::constant_mod::*, U256, impl_modulus, const_residue};
 
     const MODULUS_STR: &str = "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed";
@@ -83,7 +60,7 @@ impl Point {
 
       which is of negligible probability.
     */
-    let r = Two25519Residue::new(&U256::from_le_bytes(Keccak256::digest(bytes).into()));
+    let r = Two25519Residue::new(&U256::from_le_bytes(bytes));
 
     // Per Section 5.5, take `u = 2`. This is the smallest quadratic non-residue in the field
     let r_square = r.square();
@@ -143,6 +120,49 @@ impl Point {
 
     // Ensure this point lies within the prime-order subgroup
     Self::from(res.mul_by_cofactor())
+  }
+
+  /// Sample a biased point via a hash function.
+  ///
+  /// This is comparable to Monero's `hash_to_ec` function.
+  ///
+  /// This achieves parity with https://github.com/monero-project/monero
+  ///   /blob/389e3ba1df4a6df4c8f9d116aa239d4c00f5bc78/src/crypto/crypto.cpp#L611, inlining the
+  /// `ge_fromfe_frombytes_vartime` function (https://github.com/monero-project/monero
+  ///   /blob/389e3ba1df4a6df4c8f9d116aa239d4c00f5bc78/src/crypto/crypto-ops.c#L2309). This
+  /// implementation runs in constant time.
+  ///
+  /// According to the original authors
+  /// (<https://web.archive.org/web/20201028121818/https://cryptonote.org/whitepaper.pdf>), this
+  /// would implement <https://arxiv.org/abs/0706.1448>. Shen Noether also describes the algorithm
+  /// (<https://web.getmonero.org/resources/research-lab/pubs/ge_fromfe.pdf>), yet without
+  /// reviewing its security and in a very straight-forward fashion.
+  ///
+  /// In reality, this implements Elligator 2 as detailed in
+  /// "Elligator: Elliptic-curve points indistinguishable from uniform random strings"
+  /// (<https://eprint.iacr.org/2013/325>). Specifically, Section 5.5 details the application of
+  /// Elligator 2 to Curve25519, after which the result is mapped to Ed25519.
+  ///
+  /// As this only applies Elligator 2 once, it's limited to a subset of points where a certain
+  /// derivative of their `u` coordinates (in Montgomery form) are quadratic residues. It's biased
+  /// accordingly. The yielded points SHOULD still have uniform relations to each other however.
+  pub fn biased_hash(bytes: [u8; 32]) -> Self {
+    Self::elligator2_with_uniform_bytes_input(Keccak256::digest(bytes).into())
+  }
+
+  /// Sample a non-biased point via a hash function.
+  ///
+  /// This hashes the input to produce two uniform inputs to apply the Elligator 2 map to, yielding
+  /// their sum, as demonstrated to generate the entire elliptic curve with minimal bias.
+  pub fn hash(bytes: [u8; 32]) -> Self {
+    use monero_primitives::Blake2bMonero;
+    let mut transcript = Blake2bMonero::<64>::new();
+    transcript.update(&bytes);
+    let hashed: [u8; 64] = transcript.finalize();
+    Self(
+      Self::elligator2_with_uniform_bytes_input(hashed[.. 32].try_into().unwrap()).0 +
+        Self::elligator2_with_uniform_bytes_input(hashed[32 ..].try_into().unwrap()).0,
+    )
   }
 
   /// Compress a point to a `CompressedPoint`.
