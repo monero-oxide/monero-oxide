@@ -103,9 +103,9 @@ fn default_filter<F: Field>(x: F) -> bool {
     true
 }
 
-/// Accepts points not in a curve y^2 = x^3 + x + b
-pub fn in_curve_filter<F: Field>(b: F, x: F) -> bool {
-  let yy = x.square() * x + x + b;
+/// Accepts points not in a curve y^2 = x^3 + ax + b
+pub fn in_curve_filter<F: Field>(a: F, b: F, x: F) -> bool {
+  let yy = x.square() * x + a * x + b;
   let is_square: bool = yy.sqrt().is_some().into();
   !is_square
 }

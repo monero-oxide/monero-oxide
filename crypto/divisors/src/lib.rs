@@ -594,7 +594,7 @@ mod ed25519 {
     type BorrowedInterpolator = &'static Interpolator<Self::FieldElement>;
     fn interpolator_for_scalar_mul() -> Self::BorrowedInterpolator {
       static PRECOMPUTE: LazyLock<Interpolator<FieldElement>> =
-        LazyLock::new(|| Interpolator::new(128, |x| in_curve_filter(EdwardsPoint::b(), x)));
+        LazyLock::new(|| Interpolator::new(128, |x| in_curve_filter(EdwardsPoint::a() ,EdwardsPoint::b(), x)));
       &*PRECOMPUTE
     }
 
