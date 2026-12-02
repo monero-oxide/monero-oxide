@@ -96,16 +96,11 @@ impl<F: Field> Iterator for Degree1Evals<'_, F> {
   }
 }
 
-/// Acepts 0 and any non-square
-pub fn default_filter<F: Field>(x: F) -> bool {
-  // To be on the curve is to be an square, which is true for 0 too, but
-  // we make an exception for it.
-  if x == F::ZERO {
+/// Accepts any point.
+#[cfg(test)]
+fn default_filter<F: Field>(x: F) -> bool {
+    let _ = x;
     true
-  } else {
-    let is_square: bool = x.sqrt().is_some().into();
-    !is_square
-  }
 }
 
 /// Accepts points not in a curve y^2 = x^3 + x + b
