@@ -120,6 +120,7 @@ impl<F: PrimeField> Domain<F> {
     let mut points: Vec<F> = Vec::with_capacity(size);
     let mut jumps: Vec<usize> = Vec::with_capacity(size);
 
+    jumps.push(0);
     for i in successors(Some(0u64), |x| Some(x + 1)) {
       if points.len() == size {
         break;
@@ -137,7 +138,12 @@ impl<F: PrimeField> Domain<F> {
   }
 
   pub(crate) fn degree_1_evals(&self, coefficient: F, constant: F) -> Degree1Evals<'_, F> {
-    Degree1Evals { domain: self, coeff: coefficient, next: 0, current: constant }
+    let mut first_eval = constant;
+    for _ in 0..self.jumps[0] {
+      first_eval += coefficient;
+    };
+    let current = first_eval;
+    Degree1Evals { domain: self, coeff: coefficient, next: 1, current }
   }
 }
 
