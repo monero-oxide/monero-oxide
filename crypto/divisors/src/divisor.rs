@@ -1,6 +1,5 @@
-use core::ops::Div;
+use core::ops::{BitOr, Div};
 use std_shims::{vec, vec::Vec};
-
 use subtle::{Choice, ConditionallySelectable, CtOption};
 use ff::{PrimeField, BatchInvert as _};
 
@@ -211,6 +210,8 @@ impl<F: PrimeField> Divisor<F> {
     for _ in 0..self.a.len() {
       denominator.push(xl.next().unwrap() * xr.next().unwrap());
     }
+    let any_zero = denominator.iter().map(F::is_zero).fold(Choice::from(0), BitOr::bitor);
+    assert!(!<Choice as Into<bool>>::into(any_zero));
     let denominator = Evals { evals: denominator, degree: 2 };
     self / denominator
   }

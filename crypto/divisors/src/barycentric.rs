@@ -1,10 +1,10 @@
 use core::{
-  ops::{AddAssign, Mul},
   iter::successors,
+  ops::{AddAssign, BitOr, Mul},
 };
 use std_shims::{vec, vec::Vec};
-
 use ff::{Field, PrimeField, BatchInvert as _};
+use subtle::Choice;
 
 /// The coefficients for a univariate polynomial with the leading coefficient _first_.
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -179,6 +179,9 @@ impl<F: PrimeField> Weights<F> {
       }
       weights.push(weight);
     }
+
+    let any_zero = weights.iter().map(F::is_zero).fold(Choice::from(0), BitOr::bitor);
+    assert!(!<Choice as Into<bool>>::into(any_zero));
 
     let mut weight_inverses = weights;
     (&mut weight_inverses).batch_invert();
