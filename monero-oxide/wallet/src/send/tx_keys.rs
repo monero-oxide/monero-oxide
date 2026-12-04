@@ -1,5 +1,5 @@
 use core::ops::Deref as _;
-use std_shims::{vec, vec::Vec};
+use std_shims::{prelude::*, vec, vec::Vec};
 
 use zeroize::{Zeroize as _, ZeroizeOnDrop, Zeroizing};
 
