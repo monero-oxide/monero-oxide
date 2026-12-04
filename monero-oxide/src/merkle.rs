@@ -24,12 +24,7 @@ use crate::primitives::keccak256;
 pub fn merkle_root(mut leaves: impl AsMut<[[u8; 32]]>) -> Option<[u8; 32]> {
   let mut leaves = leaves.as_mut();
 
-  let mut pair_buf = [0; 64];
-  let mut pair = |left: &[u8; 32], right: &[u8; 32]| {
-    pair_buf[.. 32].copy_from_slice(left);
-    pair_buf[32 ..].copy_from_slice(right);
-    keccak256(pair_buf)
-  };
+  let pair = |left: &[u8; 32], right: &[u8; 32]| keccak256([left, right]);
 
   match leaves.len() {
     0 => None,

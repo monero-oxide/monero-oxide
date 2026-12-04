@@ -1,7 +1,8 @@
 use core::ops::Deref as _;
 
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
+use curve25519_dalek::traits::IsIdentity as _;
 #[cfg(feature = "compile-time-generators")]
 use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
 #[cfg(not(feature = "compile-time-generators"))]
@@ -9,27 +10,24 @@ use curve25519_dalek::constants::ED25519_BASEPOINT_POINT as ED25519_BASEPOINT_TA
 
 use crate::{
   ed25519::{Scalar, Point},
-  address::{Network, AddressType, SubaddressIndex, MoneroAddress},
+  address::{Network, AddressType, SubaddressIndex, AddressError, MoneroAddress},
 };
 
 /// An error while working with a ViewPair.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
 pub enum ViewPairError {
-  /// The spend key was torsioned.
+  /// A key was small order.
   ///
-  /// Torsioned spend keys are of questionable spendability. This library avoids that question by
-  /// rejecting such ViewPairs.
-  // CLSAG seems to support it if the challenge does a torsion clear, FCMP++ should ship with a
-  // torsion clear, yet it's not worth it to modify CLSAG sign to generate challenges until the
-  // torsion clears and ensure spendability (nor can we reasonably guarantee that in the future)
-  #[error("torsioned spend key")]
-  TorsionedSpendKey,
+  /// Small order keys are of questionable spendability. This library avoids that question by
+  /// rejecting [`ViewPair`]s with small-order keys.
+  #[error("small order keys")]
+  SmallOrderKeys,
 }
 
 /// The pair of keys necessary to scan transactions.
 ///
 /// This is composed of the public spend key and the private view key.
-#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
 pub struct ViewPair {
   pub(crate) spend: Point,
   pub(crate) view: Zeroizing<Scalar>,
@@ -40,8 +38,11 @@ impl ViewPair {
   ///
   /// This function runs in time variable to the validity of the arguments.
   pub fn new(spend: Point, view: Zeroizing<Scalar>) -> Result<Self, ViewPairError> {
-    if !spend.into().is_torsion_free() {
-      Err(ViewPairError::TorsionedSpendKey)?;
+    {
+      let spend = spend.into();
+      if spend.is_identity() || (!spend.is_torsion_free()) || (view.deref() == &Scalar::ZERO) {
+        Err(ViewPairError::SmallOrderKeys)?;
+      }
     }
     Ok(ViewPair { spend, view })
   }
@@ -68,11 +69,17 @@ impl ViewPair {
     ))
   }
 
-  pub(crate) fn subaddress_keys(&self, index: SubaddressIndex) -> (Point, Point) {
+  pub(crate) fn subaddress_keys(
+    &self,
+    index: SubaddressIndex,
+  ) -> Result<(Point, Point), AddressError> {
     let scalar = self.subaddress_derivation(index);
     let spend = self.spend.into() + (&scalar.into() * ED25519_BASEPOINT_TABLE);
+    if spend.is_identity() {
+      Err(AddressError::InvalidKey)?;
+    }
     let view = Zeroizing::new((*self.view).into()).deref() * spend;
-    (Point::from(spend), Point::from(view))
+    Ok((Point::from(spend), Point::from(view)))
   }
 
   /// Derive a legacy address from this ViewPair.
@@ -80,6 +87,7 @@ impl ViewPair {
   /// Subaddresses SHOULD be used instead.
   pub fn legacy_address(&self, network: Network) -> MoneroAddress {
     MoneroAddress::new(network, AddressType::Legacy, self.spend, self.view())
+      .expect("pre-conditions checked when `self` was instantiated")
   }
 
   /// Derive a legacy integrated address from this ViewPair.
@@ -87,11 +95,16 @@ impl ViewPair {
   /// Subaddresses SHOULD be used instead.
   pub fn legacy_integrated_address(&self, network: Network, payment_id: [u8; 8]) -> MoneroAddress {
     MoneroAddress::new(network, AddressType::LegacyIntegrated(payment_id), self.spend, self.view())
+      .expect("pre-conditions checked when `self` was instantiated")
   }
 
   /// Derive a subaddress from this ViewPair.
-  pub fn subaddress(&self, network: Network, subaddress: SubaddressIndex) -> MoneroAddress {
-    let (spend, view) = self.subaddress_keys(subaddress);
+  pub fn subaddress(
+    &self,
+    network: Network,
+    subaddress: SubaddressIndex,
+  ) -> Result<MoneroAddress, AddressError> {
+    let (spend, view) = self.subaddress_keys(subaddress)?;
     MoneroAddress::new(network, AddressType::Subaddress, spend, view)
   }
 }
@@ -103,8 +116,10 @@ impl ViewPair {
 /// 'Guaranteed' outputs, or transactions outputs to the burning bug, are not officially specified
 /// by the Monero project. They should only be used if necessary. No support outside of
 /// monero-wallet is promised.
-#[derive(Clone, PartialEq, Eq, Zeroize)] // Does not impl `ZeroizeOnDrop` since `ViewPair` does
+#[derive(Clone, PartialEq, Eq)]
 pub struct GuaranteedViewPair(pub(crate) ViewPair);
+// While `GuaranteedViewPair: !Drop`, all of its fields are `ZeroizeOnDrop`
+impl ZeroizeOnDrop for GuaranteedViewPair {}
 
 impl GuaranteedViewPair {
   /// Create a new GuaranteedViewPair.
@@ -131,9 +146,9 @@ impl GuaranteedViewPair {
     network: Network,
     subaddress: Option<SubaddressIndex>,
     payment_id: Option<[u8; 8]>,
-  ) -> MoneroAddress {
+  ) -> Result<MoneroAddress, AddressError> {
     let (spend, view) = if let Some(index) = subaddress {
-      self.0.subaddress_keys(index)
+      self.0.subaddress_keys(index)?
     } else {
       (self.spend(), self.view())
     };

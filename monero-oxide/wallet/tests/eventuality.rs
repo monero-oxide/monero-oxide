@@ -19,7 +19,8 @@ test!(
           AddressType::Legacy,
           CompressedPoint::G.decompress().unwrap(),
           CompressedPoint::G.decompress().unwrap(),
-        ),
+        )
+        .unwrap(),
         1,
       );
       builder.add_payment(
@@ -28,7 +29,8 @@ test!(
           AddressType::LegacyIntegrated([0xaa; 8]),
           CompressedPoint::G.decompress().unwrap(),
           CompressedPoint::G.decompress().unwrap(),
-        ),
+        )
+        .unwrap(),
         2,
       );
       builder.add_payment(
@@ -37,7 +39,8 @@ test!(
           AddressType::Subaddress,
           CompressedPoint::G.decompress().unwrap(),
           CompressedPoint::G.decompress().unwrap(),
-        ),
+        )
+        .unwrap(),
         3,
       );
       builder.add_payment(
@@ -46,7 +49,8 @@ test!(
           AddressType::Featured { subaddress: false, payment_id: None, guaranteed: true },
           CompressedPoint::G.decompress().unwrap(),
           CompressedPoint::G.decompress().unwrap(),
-        ),
+        )
+        .unwrap(),
         4,
       );
       let tx = builder.build().unwrap();

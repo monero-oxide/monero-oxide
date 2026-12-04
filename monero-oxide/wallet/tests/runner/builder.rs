@@ -1,4 +1,4 @@
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use monero_wallet::{
   ringct::RctType,
@@ -10,7 +10,7 @@ use monero_wallet::{
 };
 
 /// A builder for Monero transactions.
-#[derive(Clone, PartialEq, Eq, Zeroize, Debug)]
+#[derive(Clone, Debug)]
 pub struct SignableTransactionBuilder {
   rct_type: RctType,
   outgoing_view_key: Zeroizing<[u8; 32]>,

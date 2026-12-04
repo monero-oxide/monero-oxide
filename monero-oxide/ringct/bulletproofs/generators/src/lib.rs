@@ -48,11 +48,11 @@ pub fn bulletproofs_generators(dst: &'static [u8]) -> Generators {
 
     let mut even = preimage.clone();
     VarInt::write(&i, &mut even).expect("write failed but <Vec as io::Write> doesn't fail");
-    res.H.push(Point::biased_hash(keccak256(&even)).into());
+    res.H.push(Point::biased_hash(keccak256([even])).into());
 
     let mut odd = preimage.clone();
     VarInt::write(&(i + 1), &mut odd).expect("write failed but <Vec as io::Write> doesn't fail");
-    res.G.push(Point::biased_hash(keccak256(&odd)).into());
+    res.G.push(Point::biased_hash(keccak256([odd])).into());
   }
   res
 }

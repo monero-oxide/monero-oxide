@@ -8,6 +8,10 @@ mod bounds;
 pub use bounds::*;
 
 /// The Keccak-256 hash function.
-pub fn keccak256(data: impl AsRef<[u8]>) -> [u8; 32] {
-  Keccak256::digest(data.as_ref()).into()
+pub fn keccak256(data: impl IntoIterator<Item = impl AsRef<[u8]>>) -> [u8; 32] {
+  let mut digest = Keccak256::new();
+  for data in data {
+    digest.update(data.as_ref());
+  }
+  digest.finalize().into()
 }

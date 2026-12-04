@@ -2,7 +2,7 @@
 
 use std_shims::{prelude::*, io, vec::Vec, collections::HashSet};
 
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::ZeroizeOnDrop;
 
 use rand_core::{RngCore, CryptoRng};
 use rand_distr::{Distribution as _, Gamma};
@@ -278,7 +278,7 @@ async fn select_decoys<R: RngCore + CryptoRng>(
 /// An output with decoys selected.
 ///
 /// The `Debug` implementation may reveal every value within its memory.
-#[derive(Clone, Debug, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Debug, ZeroizeOnDrop)]
 pub struct OutputWithDecoys {
   output: OutputData,
   decoys: Decoys,

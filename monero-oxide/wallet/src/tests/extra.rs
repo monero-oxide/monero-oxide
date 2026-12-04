@@ -78,7 +78,7 @@ fn test_write_buf(extra: &Extra, buf: &[u8]) {
 fn empty_extra() {
   let buf: Vec<u8> = vec![];
   let extra = Extra::read(&mut buf.as_slice()).unwrap();
-  assert!(extra.0.is_empty());
+  assert_eq!(extra.0, []);
   test_write_buf(&extra, &buf);
 }
 
@@ -110,14 +110,14 @@ fn padding_only_max_size() {
 fn padding_only_exceed_max_size() {
   let buf: Vec<u8> = vec![0; usize::from(MAX_TX_EXTRA_PADDING_COUNT) + 1];
   let extra = Extra::read(&mut buf.as_slice()).unwrap();
-  assert!(extra.0.is_empty());
+  assert_eq!(extra.0, []);
 }
 
 #[test]
 fn invalid_padding_only() {
   let buf: Vec<u8> = vec![0, 42];
   let extra = Extra::read(&mut buf.as_slice()).unwrap();
-  assert!(extra.0.is_empty());
+  assert_eq!(extra.0, []);
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn extra_nonce_only_wrong_size() {
   buf[0] = 2;
   buf[1] = 255;
   let extra = Extra::read(&mut buf.as_slice()).unwrap();
-  assert!(extra.0.is_empty());
+  assert_eq!(extra.0, []);
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn extra_mysterious_minergate_only_wrong_size() {
   buf[0] = 222;
   buf[1] = 255;
   let extra = Extra::read(&mut buf.as_slice()).unwrap();
-  assert!(extra.0.is_empty());
+  assert_eq!(extra.0, []);
 }
 
 #[test]
@@ -209,7 +209,10 @@ fn extra_mysterious_minergate_and_pub_key() {
 
 #[test]
 fn fetching_data_does_not_panic() {
-  assert!(Extra::read(&mut [0x02, 0x00].as_slice()).unwrap().arbitrary_data().is_empty());
+  assert_eq!(
+    Extra::read(&mut [0x02, 0x00].as_slice()).unwrap().arbitrary_data(),
+    Vec::<Vec<u8>>::new()
+  );
   assert_eq!(
     Extra::read(&mut [0x02, 0x01, 0x7F].as_slice()).unwrap().arbitrary_data(),
     vec![Vec::<u8>::new()]

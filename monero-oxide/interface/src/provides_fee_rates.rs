@@ -2,8 +2,6 @@ use core::future::Future;
 use alloc::vec::Vec;
 use std_shims::io;
 
-use zeroize::Zeroize;
-
 use monero_oxide::io::read_u64;
 
 use crate::InterfaceError;
@@ -11,7 +9,7 @@ use crate::InterfaceError;
 /// The priority for the fee.
 ///
 /// Higher-priority transactions will be included in blocks earlier.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FeePriority {
   /// The `Unimportant` priority, as defined by Monero.
   Unimportant,
@@ -46,7 +44,7 @@ impl FeePriority {
 /// A struct containing a fee rate.
 ///
 /// The fee rate is defined as a per-weight cost, along with a mask for rounding purposes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FeeRate {
   /// The fee per-weight of the transaction.
   per_weight: u64,

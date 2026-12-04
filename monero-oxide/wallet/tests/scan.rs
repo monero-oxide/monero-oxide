@@ -39,7 +39,7 @@ test!(
       let mut scanner = Scanner::new(view.clone());
       scanner.register_subaddress(subaddress);
 
-      builder.add_payment(view.subaddress(Network::Mainnet, subaddress), 5);
+      builder.add_payment(view.subaddress(Network::Mainnet, subaddress).unwrap(), 5);
       (builder.build().unwrap(), (scanner, subaddress))
     },
     async |_rpc: Rpc, block, tx: Transaction, _, mut state: (Scanner, SubaddressIndex)| {
@@ -79,7 +79,7 @@ test!(
     async |_, mut builder: Builder, _| {
       let view = runner::random_guaranteed_address().1;
       let scanner = GuaranteedScanner::new(view.clone());
-      builder.add_payment(view.address(Network::Mainnet, None, None), 5);
+      builder.add_payment(view.address(Network::Mainnet, None, None).unwrap(), 5);
       (builder.build().unwrap(), scanner)
     },
     async |_rpc: Rpc, block, tx: Transaction, _, mut scanner: GuaranteedScanner| {
@@ -101,7 +101,7 @@ test!(
       let mut scanner = GuaranteedScanner::new(view.clone());
       scanner.register_subaddress(subaddress);
 
-      builder.add_payment(view.address(Network::Mainnet, Some(subaddress), None), 5);
+      builder.add_payment(view.address(Network::Mainnet, Some(subaddress), None).unwrap(), 5);
       (builder.build().unwrap(), (scanner, subaddress))
     },
     async |_rpc: Rpc, block, tx: Tx, _, mut state: (GuaranteedScanner, SubaddressIndex)| {
@@ -122,7 +122,7 @@ test!(
       let mut payment_id = [0u8; 8];
       OsRng.fill_bytes(&mut payment_id);
 
-      builder.add_payment(view.address(Network::Mainnet, None, Some(payment_id)), 5);
+      builder.add_payment(view.address(Network::Mainnet, None, Some(payment_id)).unwrap(), 5);
       (builder.build().unwrap(), (scanner, payment_id))
     },
     async |_rpc: Rpc, block, tx: Transaction, _, mut state: (GuaranteedScanner, [u8; 8])| {
@@ -147,7 +147,10 @@ test!(
       let mut payment_id = [0u8; 8];
       OsRng.fill_bytes(&mut payment_id);
 
-      builder.add_payment(view.address(Network::Mainnet, Some(subaddress), Some(payment_id)), 5);
+      builder.add_payment(
+        view.address(Network::Mainnet, Some(subaddress), Some(payment_id)).unwrap(),
+        5,
+      );
       (builder.build().unwrap(), (scanner, payment_id, subaddress))
     },
     async |_rpc, block, tx: Tx, _, mut state: (GuaranteedScanner, [u8; 8], SubaddressIndex)| {

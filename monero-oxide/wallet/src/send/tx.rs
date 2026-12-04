@@ -39,7 +39,9 @@ impl SignableTransaction {
     debug_assert_eq!(self.payments.len(), shared_key_derivations.len());
 
     let mut res = Vec::with_capacity(self.payments.len());
-    for (payment, shared_key_derivations) in self.payments.iter().zip(&shared_key_derivations) {
+    for (payment, (view_tag, shared_key_derivations)) in
+      self.payments.iter().zip(shared_key_derivations)
+    {
       let key = (&shared_key_derivations.shared_key.into() * ED25519_BASEPOINT_TABLE) +
         payment.address().spend().into();
       res.push(Output {
@@ -53,7 +55,7 @@ impl SignableTransaction {
           RctType::MlsagBulletproofs |
           RctType::MlsagBulletproofsCompactAmount => panic!("unsupported RctType"),
         })
-        .then_some(shared_key_derivations.view_tag),
+        .then_some(view_tag),
       });
     }
     res

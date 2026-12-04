@@ -1,7 +1,7 @@
 use std_shims::{vec, vec::Vec};
 
 use rand_core::{RngCore, CryptoRng};
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{Zeroize as _, ZeroizeOnDrop};
 
 use curve25519_dalek::{traits::Identity as _, scalar::Scalar, edwards::EdwardsPoint};
 
@@ -27,7 +27,7 @@ pub(crate) struct AggregateRangeStatement<'a> {
   V: &'a [EdwardsPoint],
 }
 
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, ZeroizeOnDrop)]
 pub(crate) struct AggregateRangeWitness(Vec<Commitment>);
 
 impl AggregateRangeWitness {
@@ -42,7 +42,7 @@ impl AggregateRangeWitness {
 
 /// Internal structure representing a Bulletproof+, as defined by Monero.
 #[doc(hidden)]
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct AggregateRangeProof {
   pub(crate) A: CompressedPoint,
   pub(crate) wip: WipProof,
@@ -238,10 +238,8 @@ impl<'a> AggregateRangeStatement<'a> {
         .prove(
           rng,
           transcript,
-          &Zeroizing::new(
-            WipWitness::new(a_l, a_r, alpha)
-              .expect("Bulletproofs::Plus created an invalid WipWitness"),
-          ),
+          &WipWitness::new(a_l, a_r, alpha)
+            .expect("Bulletproofs::Plus created an invalid WipWitness"),
         )
         .expect("Bulletproof::Plus failed to prove the weighted inner-product"),
     })

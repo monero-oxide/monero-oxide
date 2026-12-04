@@ -21,7 +21,7 @@ use crate::Point;
 ///
 /// The implementations of [`PartialOrd`], [`Ord`], and [`Hash`] are not guaranteed to execute in
 /// constant time.
-#[derive(Clone, Copy, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, Eq, Debug)]
 pub struct CompressedPoint([u8; 32]);
 
 impl ConstantTimeEq for CompressedPoint {
@@ -54,6 +54,13 @@ impl Hash for CompressedPoint {
   /// This executes in variable time.
   fn hash<H: Hasher>(&self, hasher: &mut H) {
     self.0.hash::<H>(hasher);
+  }
+}
+
+impl Zeroize for CompressedPoint {
+  fn zeroize(&mut self) {
+    self.0.zeroize();
+    self.0.copy_from_slice(&Self::IDENTITY.0);
   }
 }
 

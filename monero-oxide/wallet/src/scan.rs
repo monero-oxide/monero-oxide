@@ -1,7 +1,7 @@
 use core::ops::Deref as _;
 use std_shims::{vec, vec::Vec, collections::HashMap};
 
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::Zeroizing;
 
 #[cfg(feature = "compile-time-generators")]
 use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
@@ -19,7 +19,6 @@ use crate::{
 };
 
 /// A collection of potentially additionally timelocked outputs.
-#[derive(Zeroize, ZeroizeOnDrop)]
 pub struct Timelocked(Vec<WalletOutput>);
 
 impl Timelocked {
@@ -86,26 +85,6 @@ struct InternalScanner {
   subaddresses: HashMap<CompressedPoint, Option<SubaddressIndex>>,
 }
 
-impl Zeroize for InternalScanner {
-  #[expect(clippy::iter_over_hash_type)]
-  fn zeroize(&mut self) {
-    self.pair.zeroize();
-    self.guaranteed.zeroize();
-
-    // This may not be effective, unfortunately
-    for (mut key, mut value) in self.subaddresses.drain() {
-      key.zeroize();
-      value.zeroize();
-    }
-  }
-}
-impl Drop for InternalScanner {
-  fn drop(&mut self) {
-    self.zeroize();
-  }
-}
-impl ZeroizeOnDrop for InternalScanner {}
-
 impl InternalScanner {
   fn new(pair: ViewPair, guaranteed: bool) -> Self {
     let mut subaddresses = HashMap::new();
@@ -114,8 +93,9 @@ impl InternalScanner {
   }
 
   fn register_subaddress(&mut self, subaddress: SubaddressIndex) {
-    let (spend, _) = self.pair.subaddress_keys(subaddress);
-    self.subaddresses.insert(spend.compress(), Some(subaddress));
+    if let Ok((spend, _)) = self.pair.subaddress_keys(subaddress) {
+      self.subaddresses.insert(spend.compress(), Some(subaddress));
+    }
   }
 
   fn scan_transaction(
@@ -135,9 +115,21 @@ impl InternalScanner {
       return Ok(Timelocked(vec![]));
     };
 
-    let Some((tx_keys, additional)) = extra.keys() else {
+    let Some((tx_keys, additional_keys)) = extra.keys() else {
       return Ok(Timelocked(vec![]));
     };
+
+    // Calculate the transaction's keys' ECDHs
+    let eight_ecdh = |key: Point| {
+      let ecdh: Zeroizing<curve25519_dalek::EdwardsPoint> = {
+        let dalek_view = Zeroizing::new((*self.pair.view).into());
+        Zeroizing::new(dalek_view.deref() * key.into())
+      };
+      let eight_ecdh = Zeroizing::new(ecdh.mul_by_cofactor());
+      Zeroizing::new(eight_ecdh.compress().to_bytes())
+    };
+    let tx_key_ecdhs = tx_keys.into_iter().map(eight_ecdh).collect::<Vec<_>>();
+
     let payment_id = extra.payment_id();
 
     let mut res = vec![];
@@ -147,7 +139,7 @@ impl InternalScanner {
 
         These are theoretically able to be scanned (with negligible probability except for a
         recipient who chooses their keys as to cause this), but are unspendable due to restrictions
-        the key image isn't the identity point (in place since the RingCT upgrade).
+        the key image isn't the identity point.
       */
       if output.key == CompressedPoint::IDENTITY {
         continue;
@@ -162,26 +154,22 @@ impl InternalScanner {
       // additional key for this output
       // https://github.com/monero-project/monero/blob/cc73fe71162d564ffda8e549b79a350bca53c454
       //   /src/cryptonote_basic/cryptonote_format_utils.cpp#L1060-L1070
-      let additional = additional.as_ref().and_then(|additional| additional.get(o));
+      let additional_key =
+        additional_keys.as_ref().and_then(|additional_keys| additional_keys.get(o).copied());
 
-      for key in tx_keys.iter().map(Some).chain(core::iter::once(additional)).flatten().copied() {
-        // Calculate the ECDH
-        let ecdh = {
-          let dalek_view = Zeroizing::new((*self.pair.view).into());
-          Zeroizing::new(Point::from(dalek_view.deref() * key.into()))
-        };
-        let output_derivations = SharedKeyDerivations::output_derivations(
-          self.guaranteed.then(|| SharedKeyDerivations::uniqueness(&tx.prefix().inputs)),
-          ecdh.clone(),
-          o,
-        );
-
+      for eight_ecdh in tx_key_ecdhs.iter().chain(&additional_key.map(eight_ecdh)) {
         // Check the view tag matches, if there is a view tag
         if let Some(actual_view_tag) = output.view_tag {
-          if actual_view_tag != output_derivations.view_tag {
+          if actual_view_tag != SharedKeyDerivations::view_tag(eight_ecdh, o) {
             continue;
           }
         }
+
+        let shared_key = SharedKeyDerivations::new(
+          self.guaranteed.then(|| SharedKeyDerivations::uniqueness(&tx.prefix().inputs)),
+          eight_ecdh,
+          o,
+        );
 
         // P - shared == spend
         let Some(subaddress) = ({
@@ -190,7 +178,7 @@ impl InternalScanner {
           // If someone wanted to malleate output keys with distinct torsions, only one will be
           // scanned accordingly (the one which has matching torsion of the spend key)
           let subaddress_spend_key =
-            output_key.into() - (&output_derivations.shared_key.into() * ED25519_BASEPOINT_TABLE);
+            output_key.into() - (&shared_key.shared_key.into() * ED25519_BASEPOINT_TABLE);
           self
             .subaddresses
             .get::<CompressedPoint>(&subaddress_spend_key.compress().to_bytes().into())
@@ -200,7 +188,7 @@ impl InternalScanner {
         let subaddress = *subaddress;
 
         // The key offset is this shared key
-        let mut key_offset = output_derivations.shared_key.into();
+        let mut key_offset = shared_key.shared_key.into();
         if let Some(subaddress) = subaddress {
           // And if this was to a subaddress, it's additionally the offset from subaddress spend
           // key to the normal spend key
@@ -220,7 +208,7 @@ impl InternalScanner {
           };
 
           commitment = match proofs.base.encrypted_amounts.get(o) {
-            Some(amount) => output_derivations.decrypt(amount),
+            Some(amount) => shared_key.decrypt(amount),
             // Invalid transaction, as of consensus rules at the time of writing this code
             None => Err(ScanError::InvalidScannableBlock(
               "RCT proofs without an encrypted amount per output",
@@ -234,7 +222,7 @@ impl InternalScanner {
         }
 
         // Decrypt the payment ID
-        let payment_id = payment_id.map(|id| id ^ SharedKeyDerivations::payment_id_xor(ecdh));
+        let payment_id = payment_id.map(|id| id ^ SharedKeyDerivations::payment_id_xor(eight_ecdh));
 
         let o = u64::try_from(o).expect("couldn't convert output index (usize) to u64");
 
@@ -341,7 +329,7 @@ impl InternalScanner {
 ///
 /// Once checked, the output key MUST be saved to the local database so future checks can be
 /// performed.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone)]
 pub struct Scanner(InternalScanner);
 
 impl Scanner {
@@ -351,6 +339,8 @@ impl Scanner {
   }
 
   /// Register a subaddress to scan for.
+  ///
+  /// If the derived subaddress isn't representable, this is a silent NOP.
   ///
   /// Subaddresses must be explicitly registered ahead of time in order to be successfully scanned.
   ///
@@ -376,7 +366,7 @@ impl Scanner {
 /// monero-wallet is promised.
 ///
 /// "guaranteed to be spendable" assumes satisfaction of any timelocks in effect.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone)]
 pub struct GuaranteedScanner(InternalScanner);
 
 impl GuaranteedScanner {
@@ -386,6 +376,8 @@ impl GuaranteedScanner {
   }
 
   /// Register a subaddress to scan for.
+  ///
+  /// If the derived subaddress isn't representable, this is a silent NOP.
   ///
   /// Subaddresses must be explicitly registered ahead of time in order to be successfully scanned.
   ///

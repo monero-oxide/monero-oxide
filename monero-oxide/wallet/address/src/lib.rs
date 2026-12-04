@@ -9,9 +9,8 @@ use alloc::{
   string::{String, ToString as _},
 };
 
-use zeroize::Zeroize;
-
 use monero_io::*;
+use curve25519_dalek::traits::IsIdentity as _;
 use monero_ed25519::{Point, CompressedPoint};
 use monero_primitives::UpperBound;
 
@@ -24,7 +23,7 @@ mod tests;
 ///
 /// The officially specified addresses are supported, along with
 /// [Featured Addresses](https://gist.github.com/kayabaNerve/01c50bbc35441e0bbdcee63a9d823789).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AddressType {
   /// A legacy address type.
   Legacy,
@@ -87,7 +86,7 @@ impl AddressType {
 /// A subaddress index.
 ///
 /// Subaddresses are derived from a root using a `(account, address)` tuple as an index.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SubaddressIndex {
   account: u32,
   address: u32,
@@ -116,7 +115,7 @@ impl SubaddressIndex {
 /// Bytes used as prefixes when encoding addresses.
 ///
 /// These distinguish the address's type.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AddressBytes {
   legacy: u8,
   legacy_integrated: u8,
@@ -184,7 +183,7 @@ const MONERO_TESTNET_BYTES: AddressBytes = match AddressBytes::new(53, 54, 63, 1
 };
 
 /// The network this address is for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Network {
   /// A mainnet address.
   Mainnet,
@@ -226,13 +225,13 @@ pub enum AddressError {
   },
   /// The address's type does not support payment IDs.
   #[error("address's type does not support integrated payment ID")]
-  PaymentIDsUnsupported,
+  PaymentIdsUnsupported,
 }
 
 /// Bytes used as prefixes when encoding addresses, variable to the network instance.
 ///
 /// These distinguish the address's network and type.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct NetworkedAddressBytes {
   mainnet: AddressBytes,
   stagenet: AddressBytes,
@@ -348,7 +347,7 @@ pub const MONERO_BYTES: NetworkedAddressBytes = match NetworkedAddressBytes::new
 };
 
 /// A Monero address.
-#[derive(Clone, Copy, PartialEq, Eq, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Address<const ADDRESS_BYTES: u128> {
   network: Network,
   kind: AddressType,
@@ -413,8 +412,25 @@ impl<const ADDRESS_BYTES: u128> Address<ADDRESS_BYTES> {
     UpperBound((Self::CHECKSUMMED_UPPER_BOUND.0 * 8).div_ceil(5));
 
   /// Create a new address.
-  pub fn new(network: Network, kind: AddressType, spend: Point, view: Point) -> Self {
-    Address { network, kind, spend, view }
+  pub fn new(
+    network: Network,
+    kind: AddressType,
+    spend: Point,
+    view: Point,
+  ) -> Result<Self, AddressError> {
+    {
+      let spend = spend.into();
+      if spend.is_identity() || (!spend.is_torsion_free()) {
+        Err(AddressError::InvalidKey)?;
+      }
+    }
+    {
+      let view = view.into();
+      if view.is_identity() || (!view.is_torsion_free()) {
+        Err(AddressError::InvalidKey)?;
+      }
+    }
+    Ok(Address { network, kind, spend, view })
   }
 
   /// Parse an address from a String, accepting any network it is.
@@ -466,7 +482,7 @@ impl<const ADDRESS_BYTES: u128> Address<ADDRESS_BYTES> {
       Err(AddressError::InvalidLength)?;
     }
 
-    Ok(Address { network, kind, spend, view })
+    Address::new(network, kind, spend, view)
   }
 
   /// Create a new address from a `&str`.
@@ -489,22 +505,19 @@ impl<const ADDRESS_BYTES: u128> Address<ADDRESS_BYTES> {
   /// addresses, this will _replace_ any existing `payment_id`.
   ///
   /// If the address type cannot have a `payment_id` embedded (e.g. `AddressType::Subaddress`), an
-  /// error will be returned..
+  /// error will be returned.
   pub fn with_payment_id(&self, payment_id: [u8; 8]) -> Result<Self, AddressError> {
     match self.kind {
-      AddressType::Legacy | AddressType::LegacyIntegrated(_) => Ok(Self::new(
-        self.network,
-        AddressType::LegacyIntegrated(payment_id),
-        self.spend,
-        self.view,
-      )),
-      AddressType::Subaddress => Err(AddressError::PaymentIDsUnsupported),
-      AddressType::Featured { subaddress, payment_id: _, guaranteed } => Ok(Self::new(
+      AddressType::Legacy | AddressType::LegacyIntegrated(_) => {
+        Self::new(self.network, AddressType::LegacyIntegrated(payment_id), self.spend, self.view)
+      }
+      AddressType::Subaddress => Err(AddressError::PaymentIdsUnsupported),
+      AddressType::Featured { subaddress, payment_id: _, guaranteed } => Self::new(
         self.network,
         AddressType::Featured { subaddress, payment_id: Some(payment_id), guaranteed },
         self.spend,
         self.view,
-      )),
+      ),
     }
   }
 

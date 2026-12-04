@@ -10,7 +10,6 @@ use std_shims::{
 };
 
 use rand_core::{RngCore, CryptoRng};
-use zeroize::Zeroizing;
 
 use curve25519_dalek::EdwardsPoint;
 
@@ -167,10 +166,8 @@ impl Bulletproof {
         .expect("failed to create statement despite checking amount of commitments")
         .prove(
           rng,
-          &Zeroizing::new(
-            PlusWitness::new(outputs)
-              .expect("failed to create witness despite checking amount of commitments"),
-          ),
+          &PlusWitness::new(outputs)
+            .expect("failed to create witness despite checking amount of commitments"),
         )
         .expect("failed to prove Bulletproof::Plus despite ensuring statement/witness consistency"),
     ))
