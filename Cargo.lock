@@ -942,7 +942,6 @@ dependencies = [
  "monero-oxide",
  "std-shims",
  "thiserror",
- "zeroize",
 ]
 
 [[package]]

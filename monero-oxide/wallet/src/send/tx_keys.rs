@@ -55,7 +55,7 @@ fn seeded_rng(
     transcript.extend(commitment.to_bytes());
   }
 
-  transcript.extend([u32::try_from(payments.len()).expect("more than 2^32 outputs?")]);
+  transcript.extend(u32::try_from(payments.len()).expect("more than 2^32 outputs?").to_le_bytes());
   for payment in payments {
     let (view_pair, address) = match payment {
       InternalPayment::Payment(address, _amount) => (None, address),
