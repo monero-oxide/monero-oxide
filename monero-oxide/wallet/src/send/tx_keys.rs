@@ -23,6 +23,7 @@ fn seeded_rng(
   dst: &'static [u8],
   outgoing_view_key: &[u8; 32],
   input_keys_and_commitments: Vec<(Point, Point)>,
+  payments: &[InternalPayment],
 ) -> ChaCha20Rng {
   // Apply the DST
   let mut transcript = Zeroizing::new(vec![
@@ -46,9 +47,42 @@ fn seeded_rng(
 
   // Ensure uniqueness across transactions by binding to a use-once object
   // The keys for the inputs is binding to their key images, making them use-once
+  transcript.extend(
+    u32::try_from(input_keys_and_commitments.len()).expect("more than 2^32 inputs?").to_le_bytes(),
+  );
   for (key, commitment) in input_keys_and_commitments {
     transcript.extend(key.to_bytes());
     transcript.extend(commitment.to_bytes());
+  }
+
+  transcript.extend([u32::try_from(payments.len()).expect("more than 2^32 outputs?")]);
+  for payment in payments {
+    let (view_pair, address) = match payment {
+      InternalPayment::Payment(address, _amount) => (None, address),
+      InternalPayment::Change(change) => match change {
+        ChangeEnum::AddressOnly(address) => (None, address),
+        ChangeEnum::Standard { view_pair, address } => (Some(view_pair), address),
+        ChangeEnum::Guaranteed { view_pair, address } => (Some(&view_pair.0), address),
+      },
+    };
+
+    match view_pair {
+      Some(view_pair) => {
+        transcript.extend(&[1]);
+        transcript.extend(view_pair.spend().compress().to_bytes());
+        transcript.extend(view_pair.view().compress().to_bytes());
+      }
+      None => {
+        transcript.extend(&[0]);
+      }
+    }
+
+    let address = address.to_string();
+    let address = address.as_bytes();
+    let address_len =
+      u16::try_from(address.len()).expect("Monero address exceeded u16::MAX bytes?");
+    transcript.extend(address_len.to_le_bytes());
+    transcript.extend(address);
   }
 
   let res = ChaCha20Rng::from_seed(keccak256([&transcript]));
@@ -60,7 +94,7 @@ fn seeded_rng(
 ///
 /// This is used when sending and can be used after sending to re-derive the keys used, as
 /// necessary for payment proofs.
-pub struct TransactionKeys(ChaCha20Rng);
+pub(crate) struct TransactionKeys(ChaCha20Rng);
 impl Drop for TransactionKeys {
   fn drop(&mut self) {
     // Advance the stream to attempt to clear any current state
@@ -80,11 +114,12 @@ impl TransactionKeys {
   /// Construct a new `TransactionKeys`.
   ///
   /// `input_keys` is the list of keys from the outputs spent within this transaction.
-  pub fn new(
+  fn new(
     outgoing_view_key: &Zeroizing<[u8; 32]>,
     input_keys_and_commitments: Vec<(Point, Point)>,
+    payments: &[InternalPayment],
   ) -> Self {
-    Self(seeded_rng(b"transaction_keys", outgoing_view_key, input_keys_and_commitments))
+    Self(seeded_rng(b"transaction_keys", outgoing_view_key, input_keys_and_commitments, payments))
   }
 }
 impl Iterator for TransactionKeys {
@@ -100,7 +135,7 @@ impl SignableTransaction {
   }
 
   pub(crate) fn seeded_rng(&self, dst: &'static [u8]) -> ChaCha20Rng {
-    seeded_rng(dst, &self.outgoing_view_key, self.input_keys_and_commitments())
+    seeded_rng(dst, &self.outgoing_view_key, self.input_keys_and_commitments(), &self.payments)
   }
 
   fn has_payments_to_subaddresses(&self) -> bool {
@@ -143,10 +178,13 @@ impl SignableTransaction {
     has_payments_to_subaddresses && !((self.payments.len() == 2) && has_change_view)
   }
 
-  // Calculate the transaction keys used as randomness.
-  fn transaction_keys(&self) -> (Zeroizing<Scalar>, Vec<Zeroizing<Scalar>>) {
-    let mut tx_keys =
-      TransactionKeys::new(&self.outgoing_view_key, self.input_keys_and_commitments());
+  /// Calculate the transaction keys this transaction will use.
+  pub fn transaction_keys(&self) -> (Zeroizing<Scalar>, Vec<Zeroizing<Scalar>>) {
+    let mut tx_keys = TransactionKeys::new(
+      &self.outgoing_view_key,
+      self.input_keys_and_commitments(),
+      &self.payments,
+    );
 
     let tx_key = tx_keys.next().expect("TransactionKeys (never-ending) was exhausted");
 

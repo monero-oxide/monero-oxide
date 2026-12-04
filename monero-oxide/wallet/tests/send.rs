@@ -119,7 +119,7 @@ test!(
       let mut builder = SignableTransactionBuilder::new(
         rct_type,
         outgoing_view,
-        Change::new(change_view.clone(), None),
+        Change::new(change_view.clone(), None).unwrap(),
         rpc.fee_rate(FeePriority::Unimportant, u64::MAX).await.unwrap(),
       );
       add_inputs(rct_type, &rpc, vec![outputs.first().unwrap().clone()], &mut builder).await;
@@ -130,8 +130,10 @@ test!(
         Zeroizing::new(Scalar::random(&mut OsRng)),
       )
       .unwrap();
-      builder
-        .add_payment(sub_view.subaddress(Network::Mainnet, SubaddressIndex::new(0, 1).unwrap()), 1);
+      builder.add_payment(
+        sub_view.subaddress(Network::Mainnet, SubaddressIndex::new(0, 1).unwrap()).unwrap(),
+        1,
+      );
       (builder.build().unwrap(), (change_view, sub_view))
     },
     async |_rpc: Rpc, block: SB, tx: Transaction, _, views: (ViewPair, ViewPair)| {
@@ -253,7 +255,8 @@ test!(
         let subaddress = SubaddressIndex::new(0, i + 1).unwrap();
         scanner.register_subaddress(subaddress);
 
-        builder.add_payment(view.subaddress(Network::Mainnet, subaddress), u64::from(i + 1));
+        builder
+          .add_payment(view.subaddress(Network::Mainnet, subaddress).unwrap(), u64::from(i + 1));
         subaddresses.push(subaddress);
       }
 
@@ -365,7 +368,7 @@ test!(
       let mut builder = SignableTransactionBuilder::new(
         rct_type,
         outgoing_view,
-        Change::new(change_view.clone(), Some(SubaddressIndex::new(0, 1).unwrap())),
+        Change::new(change_view.clone(), Some(SubaddressIndex::new(0, 1).unwrap())).unwrap(),
         rpc.fee_rate(FeePriority::Unimportant, u64::MAX).await.unwrap(),
       );
       add_inputs(rct_type, &rpc, vec![outputs.first().unwrap().clone()], &mut builder).await;

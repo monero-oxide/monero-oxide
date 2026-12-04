@@ -47,7 +47,8 @@ pub fn random_address() -> (Scalar, ViewPair, MoneroAddress) {
       AddressType::Legacy,
       spend_pub,
       Point::from(&view * ED25519_BASEPOINT_TABLE),
-    ),
+    )
+    .unwrap(),
   )
 }
 
@@ -64,7 +65,8 @@ pub fn random_guaranteed_address() -> (Scalar, GuaranteedViewPair, MoneroAddress
       AddressType::Legacy,
       spend_pub,
       Point::from(&view * ED25519_BASEPOINT_TABLE),
-    ),
+    )
+    .unwrap(),
   )
 }
 
@@ -151,7 +153,8 @@ pub async fn rpc() -> MoneroDaemon<SimpleRequestTransport> {
     AddressType::Legacy,
     Point::from(&Scalar::random(&mut OsRng).into() * ED25519_BASEPOINT_TABLE),
     Point::from(&Scalar::random(&mut OsRng).into() * ED25519_BASEPOINT_TABLE),
-  );
+  )
+  .unwrap();
 
   // Mine enough blocks to ensure decoy availability
   rpc.generate_blocks(&addr, BLOCKS_TO_MINE).await.unwrap();
@@ -282,7 +285,7 @@ macro_rules! test {
                 Zeroizing::new(Scalar::random(&mut OsRng))
               ).unwrap(),
               None,
-            ),
+            ).unwrap(),
             rpc.fee_rate(FeePriority::Unimportant, u64::MAX).await.unwrap(),
           );
 

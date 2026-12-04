@@ -93,8 +93,9 @@ impl InternalScanner {
   }
 
   fn register_subaddress(&mut self, subaddress: SubaddressIndex) {
-    let (spend, _) = self.pair.subaddress_keys(subaddress);
-    self.subaddresses.insert(spend.compress(), Some(subaddress));
+    if let Ok((spend, _)) = self.pair.subaddress_keys(subaddress) {
+      self.subaddresses.insert(spend.compress(), Some(subaddress));
+    }
   }
 
   fn scan_transaction(
@@ -138,7 +139,7 @@ impl InternalScanner {
 
         These are theoretically able to be scanned (with negligible probability except for a
         recipient who chooses their keys as to cause this), but are unspendable due to restrictions
-        the key image isn't the identity point (in place since the RingCT upgrade).
+        the key image isn't the identity point.
       */
       if output.key == CompressedPoint::IDENTITY {
         continue;
@@ -339,6 +340,8 @@ impl Scanner {
 
   /// Register a subaddress to scan for.
   ///
+  /// If the derived subaddress isn't representable, this is a silent NOP.
+  ///
   /// Subaddresses must be explicitly registered ahead of time in order to be successfully scanned.
   ///
   /// This function runs in variable time, notably with regards to the distribution of subaddress
@@ -373,6 +376,8 @@ impl GuaranteedScanner {
   }
 
   /// Register a subaddress to scan for.
+  ///
+  /// If the derived subaddress isn't representable, this is a silent NOP.
   ///
   /// Subaddresses must be explicitly registered ahead of time in order to be successfully scanned.
   ///

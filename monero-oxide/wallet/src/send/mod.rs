@@ -29,14 +29,13 @@ use crate::{
     RctType, RctPrunable, RctProofs,
   },
   transaction::{TransactionPrefix, Transaction},
-  address::{Network, SubaddressIndex, MoneroAddress},
+  address::{Network, SubaddressIndex, AddressError, MoneroAddress},
   extra::{MAX_ARBITRARY_DATA_SIZE, MAX_EXTRA_SIZE_BY_RELAY_RULE},
   interface::FeeRate,
   ViewPair, GuaranteedViewPair, OutputWithDecoys,
 };
 
 mod tx_keys;
-pub use tx_keys::TransactionKeys;
 mod tx;
 mod eventuality;
 pub use eventuality::Eventuality;
@@ -53,8 +52,8 @@ pub(crate) fn key_image_sort(x: &CompressedPoint, y: &CompressedPoint) -> core::
 #[derive(Clone)]
 enum ChangeEnum {
   AddressOnly(MoneroAddress),
-  Standard { view_pair: ViewPair, subaddress: Option<SubaddressIndex> },
-  Guaranteed { view_pair: GuaranteedViewPair, subaddress: Option<SubaddressIndex> },
+  Standard { view_pair: ViewPair, address: MoneroAddress },
+  Guaranteed { view_pair: GuaranteedViewPair, address: MoneroAddress },
 }
 
 impl PartialEq for ChangeEnum {
@@ -62,18 +61,18 @@ impl PartialEq for ChangeEnum {
     match (self, other) {
       (ChangeEnum::AddressOnly(lhs), ChangeEnum::AddressOnly(rhs)) => lhs == rhs,
       (
-        ChangeEnum::Standard { view_pair: lhs_vp, subaddress: lhs_s },
-        ChangeEnum::Standard { view_pair: rhs_vp, subaddress: rhs_s },
+        ChangeEnum::Standard { view_pair: lhs_vp, address: lhs_a },
+        ChangeEnum::Standard { view_pair: rhs_vp, address: rhs_a },
       ) => {
         bool::from(lhs_vp.spend.ct_eq(&rhs_vp.spend) & lhs_vp.view.ct_eq(&rhs_vp.view)) &&
-          (lhs_s == rhs_s)
+          (lhs_a == rhs_a)
       }
       (
-        ChangeEnum::Guaranteed { view_pair: lhs_vp, subaddress: lhs_s },
-        ChangeEnum::Guaranteed { view_pair: rhs_vp, subaddress: rhs_s },
+        ChangeEnum::Guaranteed { view_pair: lhs_vp, address: lhs_a },
+        ChangeEnum::Guaranteed { view_pair: rhs_vp, address: rhs_a },
       ) => {
         bool::from(lhs_vp.0.spend.ct_eq(&rhs_vp.0.spend) & lhs_vp.0.view.ct_eq(&rhs_vp.0.view)) &&
-          (lhs_s == rhs_s)
+          (lhs_a == rhs_a)
       }
       _ => false,
     }
@@ -84,15 +83,9 @@ impl Eq for ChangeEnum {}
 impl ChangeEnum {
   fn address(&self) -> MoneroAddress {
     match self {
-      ChangeEnum::AddressOnly(addr) => *addr,
-      // Network::Mainnet as the network won't effect the derivations
-      ChangeEnum::Standard { view_pair, subaddress } => match subaddress {
-        Some(subaddress) => view_pair.subaddress(Network::Mainnet, *subaddress),
-        None => view_pair.legacy_address(Network::Mainnet),
-      },
-      ChangeEnum::Guaranteed { view_pair, subaddress } => {
-        view_pair.address(Network::Mainnet, *subaddress, None)
-      }
+      ChangeEnum::AddressOnly(address) |
+      ChangeEnum::Standard { view_pair: _, address } |
+      ChangeEnum::Guaranteed { view_pair: _, address } => *address,
     }
   }
 }
@@ -117,18 +110,29 @@ pub struct Change(Option<ChangeEnum>);
 impl Change {
   /// Create a change output specification.
   ///
-  /// This take the view key as Monero assumes it has the view key for change outputs. It optimizes
-  /// its wallet protocol accordingly.
-  pub fn new(view_pair: ViewPair, subaddress: Option<SubaddressIndex>) -> Change {
-    Change(Some(ChangeEnum::Standard { view_pair, subaddress }))
+  /// This takes the view key as Monero assumes it has the view key for change outputs. It
+  /// optimizes its wallet protocol accordingly.
+  pub fn new(
+    view_pair: ViewPair,
+    subaddress: Option<SubaddressIndex>,
+  ) -> Result<Change, AddressError> {
+    let address = match subaddress {
+      Some(subaddress) => view_pair.subaddress(Network::Mainnet, subaddress)?,
+      None => view_pair.legacy_address(Network::Mainnet),
+    };
+    Ok(Change(Some(ChangeEnum::Standard { view_pair, address })))
   }
 
   /// Create a change output specification for a guaranteed view pair.
   ///
-  /// This take the view key as Monero assumes it has the view key for change outputs. It optimizes
-  /// its wallet protocol accordingly.
-  pub fn guaranteed(view_pair: GuaranteedViewPair, subaddress: Option<SubaddressIndex>) -> Change {
-    Change(Some(ChangeEnum::Guaranteed { view_pair, subaddress }))
+  /// This takes the view key as Monero assumes it has the view key for change outputs. It
+  /// optimizes its wallet protocol accordingly.
+  pub fn guaranteed(
+    view_pair: GuaranteedViewPair,
+    subaddress: Option<SubaddressIndex>,
+  ) -> Result<Change, AddressError> {
+    let address = view_pair.address(Network::Mainnet, subaddress, None)?;
+    Ok(Change(Some(ChangeEnum::Guaranteed { view_pair, address })))
   }
 
   /// Create a fingerprintable change output specification.
@@ -545,29 +549,17 @@ impl SignableTransaction {
             w.write_all(&[1])?;
             write_vec(write_byte, addr.to_string().as_bytes(), w)
           }
-          ChangeEnum::Standard { view_pair, subaddress } => {
+          ChangeEnum::Standard { view_pair, address } => {
             w.write_all(&[2])?;
             view_pair.spend().compress().write(w)?;
             view_pair.view.write(w)?;
-            if let Some(subaddress) = subaddress {
-              w.write_all(&subaddress.account().to_le_bytes())?;
-              w.write_all(&subaddress.address().to_le_bytes())
-            } else {
-              w.write_all(&0u32.to_le_bytes())?;
-              w.write_all(&0u32.to_le_bytes())
-            }
+            write_vec(write_byte, address.to_string().as_bytes(), w)
           }
-          ChangeEnum::Guaranteed { view_pair, subaddress } => {
+          ChangeEnum::Guaranteed { view_pair, address } => {
             w.write_all(&[3])?;
             view_pair.spend().compress().write(w)?;
             view_pair.0.view.write(w)?;
-            if let Some(subaddress) = subaddress {
-              w.write_all(&subaddress.account().to_le_bytes())?;
-              w.write_all(&subaddress.address().to_le_bytes())
-            } else {
-              w.write_all(&0u32.to_le_bytes())?;
-              w.write_all(&0u32.to_le_bytes())
-            }
+            write_vec(write_byte, address.to_string().as_bytes(), w)
           }
         },
       }
@@ -615,7 +607,7 @@ impl SignableTransaction {
             Zeroizing::new(Scalar::read(r)?),
           )
           .map_err(io::Error::other)?,
-          subaddress: SubaddressIndex::new(read_u32(r)?, read_u32(r)?),
+          address: read_address(r)?,
         }),
         3 => InternalPayment::Change(ChangeEnum::Guaranteed {
           view_pair: GuaranteedViewPair::new(
@@ -625,7 +617,7 @@ impl SignableTransaction {
             Zeroizing::new(Scalar::read(r)?),
           )
           .map_err(io::Error::other)?,
-          subaddress: SubaddressIndex::new(read_u32(r)?, read_u32(r)?),
+          address: read_address(r)?,
         }),
         _ => Err(io::Error::other("invalid payment"))?,
       })
