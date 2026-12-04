@@ -280,7 +280,7 @@ impl Algorithm<Ed25519> for ClsagMultisig {
     }
 
     // Transcript this participant's contribution
-    self.transcript.append_message(b"participant", l.to_bytes());
+    self.transcript.append_message(b"participant", u16::from(l).to_le_bytes());
     self
       .transcript
       .append_message(b"key_image_share", addendum.key_image_share.compress().to_bytes());
