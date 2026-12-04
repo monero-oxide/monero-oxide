@@ -106,7 +106,7 @@ pub fn decode(data: &str) -> Option<Vec<u8>> {
 
 /// Encode an arbitrary-length stream of data, with a checksum.
 pub fn encode_check(mut data: Vec<u8>) -> String {
-  let checksum = keccak256(&data);
+  let checksum = keccak256([&data]);
   data.extend(&checksum[.. CHECKSUM_LEN]);
   encode(&data)
 }
@@ -118,7 +118,7 @@ pub fn decode_check(data: &str) -> Option<Vec<u8>> {
     None?;
   }
   let checksum_pos = res.len() - CHECKSUM_LEN;
-  if keccak256(&res[.. checksum_pos])[.. CHECKSUM_LEN] != res[checksum_pos ..] {
+  if keccak256([&res[.. checksum_pos]])[.. CHECKSUM_LEN] != res[checksum_pos ..] {
     None?;
   }
   res.truncate(checksum_pos);
