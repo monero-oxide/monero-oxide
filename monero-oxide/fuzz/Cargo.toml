@@ -1,0 +1,30 @@
+[package]
+name = "monero-oxide-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.monero-oxide]
+path = ".."
+
+[[bin]]
+name = "transaction_read"
+path = "fuzz_targets/transaction_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "block_read"
+path = "fuzz_targets/block_read.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
