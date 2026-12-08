@@ -86,7 +86,7 @@ async fn check_block<T: HttpTransport>(rpc: MoneroDaemon<T>, block_i: usize) {
     for tx in txs {
       match tx {
         Transaction::V1 { prefix: _, signatures } => {
-          assert!(!signatures.is_empty());
+          assert_ne!(signatures, []);
           continue;
         }
         Transaction::V2 { prefix: _, proofs: None } => {

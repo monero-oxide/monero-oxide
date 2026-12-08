@@ -42,7 +42,7 @@ pub enum MlsagError {
 }
 
 /// A vector of rings, forming a matrix, to verify the MLSAG with.
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RingMatrix {
   matrix: Vec<Vec<EdwardsPoint>>,
 }
@@ -200,7 +200,7 @@ impl Mlsag {
 /// Builder for a RingMatrix when using an aggregate signature.
 ///
 /// This handles the formatting as necessary.
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct AggregateRingMatrixBuilder {
   key_ring: Vec<Vec<EdwardsPoint>>,
   amounts_ring: Vec<EdwardsPoint>,

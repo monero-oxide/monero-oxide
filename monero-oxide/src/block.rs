@@ -197,18 +197,17 @@ impl Block {
 
   /// Get the hash of this block.
   pub fn hash(&self) -> [u8; 32] {
-    let mut hashable = self.serialize_pow_hash();
+    let hashable = self.serialize_pow_hash();
     // Monero pre-appends a VarInt of the block-to-hash's length before getting the block hash,
     // but doesn't do this when getting the proof of work hash :)
-    let mut hashing_blob = Vec::with_capacity(<usize as VarInt>::UPPER_BOUND + hashable.len());
+    let mut hashable_len = Vec::with_capacity(<usize as VarInt>::UPPER_BOUND);
     VarInt::write(
       &u64::try_from(hashable.len()).expect("length of block hash's preimage exceeded u64::MAX"),
-      &mut hashing_blob,
+      &mut hashable_len,
     )
     .expect("write failed but <Vec as io::Write> doesn't fail");
-    hashing_blob.append(&mut hashable);
 
-    let hash = keccak256(hashing_blob);
+    let hash = keccak256([hashable_len.as_slice(), hashable.as_slice()]);
     // https://github.com/monero-project/monero/blob/8e9ab9677f90492bca3c7555a246f2a8677bd570
     //   /src/cryptonote_basic/cryptonote_format_utils.cpp#L1468-L1477
     if hash == CORRECT_BLOCK_HASH_202612 {

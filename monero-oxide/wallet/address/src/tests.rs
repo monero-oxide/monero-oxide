@@ -111,7 +111,8 @@ fn featured() {
           kind,
           CompressedPoint::from(spend.compress().to_bytes()).decompress().unwrap(),
           CompressedPoint::from(view.compress().to_bytes()).decompress().unwrap(),
-        );
+        )
+        .unwrap();
 
         assert_eq!(addr.to_string().chars().next().unwrap(), first);
         assert_eq!(MoneroAddress::from_str(network, &addr.to_string()).unwrap(), addr);
@@ -190,6 +191,7 @@ fn featured_vectors() {
         spend,
         view
       )
+      .unwrap()
       .to_string(),
       vector.address
     );

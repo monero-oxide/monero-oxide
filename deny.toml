@@ -6,7 +6,10 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 
 yanked = "deny"
 
-ignore = []
+ignore = [
+  # https://github.com/monero-oxide/monero-oxide/issues/215
+  "RUSTSEC-2026-0387",
+]
 
 [licenses]
 version = 2

@@ -4,7 +4,7 @@ use std_shims::{sync::LazyLock, vec::Vec};
 
 use rand_core::{RngCore, CryptoRng};
 
-use zeroize::Zeroize;
+use zeroize::Zeroize as _;
 
 use curve25519_dalek::{constants::ED25519_BASEPOINT_POINT, Scalar, EdwardsPoint};
 
@@ -37,7 +37,7 @@ pub(crate) struct AggregateRangeWitness {
 
 /// Internal structure representing a Bulletproof, as defined by Monero.
 #[doc(hidden)]
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct AggregateRangeProof {
   pub(crate) A: CompressedPoint,
   pub(crate) S: CompressedPoint,
@@ -361,10 +361,12 @@ impl AggregateRangeStatement<'_> {
     // It'd trade `2 * ip_rows` scalar additions (per proof) for one scalar addition and an
     // additional term in the MSM
     let ip_z = ip_weight * z[1];
+    #[allow(clippy::needless_range_loop)]
     for i in 0 .. ip_rows {
       verifier.0.h_bold[i] += ip_z;
     }
     let neg_ip_z = -ip_z;
+    #[allow(clippy::needless_range_loop)]
     for i in 0 .. ip_rows {
       verifier.0.g_bold[i] += neg_ip_z;
     }

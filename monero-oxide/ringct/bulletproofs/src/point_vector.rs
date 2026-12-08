@@ -10,7 +10,7 @@ use crate::scalar_vector::ScalarVector;
 #[cfg(test)]
 use crate::core::multiexp;
 
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, Zeroize)]
 pub(crate) struct PointVector(pub(crate) Vec<EdwardsPoint>);
 
 impl Index<usize> for PointVector {

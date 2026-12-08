@@ -8,7 +8,7 @@ fn old_merkle_root(mut leafs: Vec<[u8; 32]>) -> Option<[u8; 32]> {
   match leafs.len() {
     0 => None,
     1 => Some(leafs[0]),
-    2 => Some(keccak256([leafs[0], leafs[1]].concat())),
+    2 => Some(keccak256([leafs[0], leafs[1]])),
     _ => {
       // Monero preprocess this so the length is a power of 2
       let mut high_pow_2 = 4; // 4 is the lowest value this can be
@@ -28,7 +28,7 @@ fn old_merkle_root(mut leafs: Vec<[u8; 32]>) -> Option<[u8; 32]> {
         let mut paired_hashes = Vec::with_capacity(overage);
         while let Some(left) = rightmost.next() {
           let right = rightmost.next().expect("rightmost is of even length");
-          paired_hashes.push(keccak256([left, right].concat()));
+          paired_hashes.push(keccak256([left, right]));
         }
         drop(rightmost);
 
@@ -41,7 +41,7 @@ fn old_merkle_root(mut leafs: Vec<[u8; 32]>) -> Option<[u8; 32]> {
       while leafs.len() > 1 {
         let mut i = 0;
         while i < leafs.len() {
-          new_hashes.push(keccak256([leafs[i], leafs[i + 1]].concat()));
+          new_hashes.push(keccak256([leafs[i], leafs[i + 1]]));
           i += 2;
         }
 
@@ -129,7 +129,7 @@ fn block_202612() {
   let mut complete = vec![];
   VarInt::write(&blob.len(), &mut complete).unwrap();
   complete.extend_from_slice(&blob);
-  assert_eq!(keccak256(complete), CORRECT_BLOCK_HASH_202612);
+  assert_eq!(keccak256([complete]), CORRECT_BLOCK_HASH_202612);
 
   let mut blob = header.serialize();
   blob.extend_from_slice(&merkle_root(&mut transactions[.. 512]).unwrap());
@@ -137,5 +137,5 @@ fn block_202612() {
   let mut complete = vec![];
   VarInt::write(&blob.len(), &mut complete).unwrap();
   complete.extend_from_slice(&blob);
-  assert_eq!(keccak256(complete), EXISTING_BLOCK_HASH_202612);
+  assert_eq!(keccak256([complete]), EXISTING_BLOCK_HASH_202612);
 }

@@ -307,7 +307,7 @@ impl TransactionPrefix {
     let mut buf = vec![];
     VarInt::write(&version, &mut buf).expect("write failed but <Vec as io::Write> doesn't fail");
     self.write(&mut buf).expect("write failed but <Vec as io::Write> doesn't fail");
-    keccak256(buf)
+    keccak256([buf])
   }
 }
 
@@ -565,30 +565,25 @@ impl<P: PotentiallyPruned> Transaction<P> {
           signature.write(&mut buf).expect("write failed but <Vec as io::Write> doesn't fail");
         }
 
-        keccak256(buf)
+        keccak256([buf])
       }
       Transaction::V2 { prefix, proofs } => {
-        let mut hashes = Vec::with_capacity(96);
-
-        hashes.extend(prefix.hash(2));
-
-        if let Some(proofs) = proofs {
+        let rct_base_hash = if let Some(proofs) = proofs {
           let mut buf = Vec::with_capacity(512);
           proofs
             .base()
             .write(&mut buf, proofs.potentially_pruned_rct_type())
             .expect("write failed but <Vec as io::Write> doesn't fail");
-          hashes.extend(keccak256(&buf));
+          keccak256([&buf])
         } else {
           // Serialization of RctBase::Null
-          hashes.extend(keccak256([0]));
-        }
+          keccak256([[0]])
+        };
         let PrunableHash::V2(prunable_hash) = prunable else {
           panic!("hashing v2 TX with non-v2 prunable data")
         };
-        hashes.extend(prunable_hash);
 
-        keccak256(hashes)
+        keccak256([prefix.hash(2), rct_base_hash, prunable_hash])
       }
     }
   }
@@ -612,7 +607,7 @@ impl Transaction<NotPruned> {
           .prunable
           .write(&mut buf, proofs.rct_type())
           .expect("write failed but <Vec as io::Write> doesn't fail");
-        keccak256(buf)
+        keccak256([buf])
       } else {
         [0; 32]
       }),
@@ -649,7 +644,7 @@ impl Transaction<NotPruned> {
           .prunable
           .signature_write(&mut buf)
           .expect("write failed but <Vec as io::Write> doesn't fail");
-        PrunableHash::V2(keccak256(buf))
+        PrunableHash::V2(keccak256([buf]))
       }),
     })
   }

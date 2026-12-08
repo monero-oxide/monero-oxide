@@ -1,7 +1,7 @@
 use std_shims::{vec, vec::Vec};
 
 use rand_core::{RngCore, CryptoRng};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize as _, ZeroizeOnDrop};
 
 use curve25519_dalek::{Scalar, EdwardsPoint};
 
@@ -15,21 +15,14 @@ use crate::{
 const INV_EIGHT: monero_ed25519::Scalar = monero_ed25519::Scalar::INV_EIGHT;
 
 // Figure 1 of the Bulletproofs+ paper
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct WipStatement {
   generators: BpPlusGenerators,
   P: EdwardsPoint,
   y: ScalarVector,
 }
 
-impl Zeroize for WipStatement {
-  fn zeroize(&mut self) {
-    self.P.zeroize();
-    self.y.zeroize();
-  }
-}
-
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, ZeroizeOnDrop)]
 pub(crate) struct WipWitness {
   a: ScalarVector,
   b: ScalarVector,
@@ -55,7 +48,7 @@ impl WipWitness {
   }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct WipProof {
   pub(crate) L: Vec<CompressedPoint>,
   pub(crate) R: Vec<CompressedPoint>,

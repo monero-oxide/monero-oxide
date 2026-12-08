@@ -1,7 +1,5 @@
 use std_shims::{vec, vec::Vec};
 
-use zeroize::Zeroize;
-
 use curve25519_dalek::{Scalar, EdwardsPoint};
 use monero_ed25519::CompressedPoint;
 use crate::{
@@ -14,7 +12,7 @@ use crate::{
 const INV_EIGHT: monero_ed25519::Scalar = monero_ed25519::Scalar::INV_EIGHT;
 
 /// An error from proving/verifying Inner-Product statements.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum IpError {
   IncorrectAmountOfGenerators,
   DifferingLrLengths,
@@ -24,7 +22,7 @@ pub(crate) enum IpError {
 /// The Bulletproofs Inner-Product statement.
 ///
 /// This is for usage with Protocol 2 from the Bulletproofs paper.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct IpStatement {
   // Weights for h_bold
   h_bold_weights: ScalarVector,
@@ -33,7 +31,7 @@ pub(crate) struct IpStatement {
 }
 
 /// The witness for the Bulletproofs Inner-Product statement.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct IpWitness {
   // a
   a: ScalarVector,
@@ -64,7 +62,7 @@ impl IpWitness {
 }
 
 /// A proof for the Bulletproofs Inner-Product statement.
-#[derive(Clone, PartialEq, Eq, Debug, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct IpProof {
   pub(crate) L: Vec<CompressedPoint>,
   pub(crate) R: Vec<CompressedPoint>,

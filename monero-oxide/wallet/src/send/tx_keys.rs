@@ -1,5 +1,5 @@
 use core::ops::Deref as _;
-use std_shims::{vec, vec::Vec};
+use std_shims::{prelude::*, vec, vec::Vec};
 
 use zeroize::{Zeroize as _, ZeroizeOnDrop, Zeroizing};
 
@@ -23,6 +23,7 @@ fn seeded_rng(
   dst: &'static [u8],
   outgoing_view_key: &[u8; 32],
   input_keys_and_commitments: Vec<(Point, Point)>,
+  payments: &[InternalPayment],
 ) -> ChaCha20Rng {
   // Apply the DST
   let mut transcript = Zeroizing::new(vec![
@@ -46,12 +47,45 @@ fn seeded_rng(
 
   // Ensure uniqueness across transactions by binding to a use-once object
   // The keys for the inputs is binding to their key images, making them use-once
+  transcript.extend(
+    u32::try_from(input_keys_and_commitments.len()).expect("more than 2^32 inputs?").to_le_bytes(),
+  );
   for (key, commitment) in input_keys_and_commitments {
     transcript.extend(key.to_bytes());
     transcript.extend(commitment.to_bytes());
   }
 
-  let res = ChaCha20Rng::from_seed(keccak256(&transcript));
+  transcript.extend(u32::try_from(payments.len()).expect("more than 2^32 outputs?").to_le_bytes());
+  for payment in payments {
+    let (view_pair, address) = match payment {
+      InternalPayment::Payment(address, _amount) => (None, address),
+      InternalPayment::Change(change) => match change {
+        ChangeEnum::AddressOnly(address) => (None, address),
+        ChangeEnum::Standard { view_pair, address } => (Some(view_pair), address),
+        ChangeEnum::Guaranteed { view_pair, address } => (Some(&view_pair.0), address),
+      },
+    };
+
+    match view_pair {
+      Some(view_pair) => {
+        transcript.extend(&[1]);
+        transcript.extend(view_pair.spend().compress().to_bytes());
+        transcript.extend(view_pair.view().compress().to_bytes());
+      }
+      None => {
+        transcript.extend(&[0]);
+      }
+    }
+
+    let address = address.to_string();
+    let address = address.as_bytes();
+    let address_len =
+      u16::try_from(address.len()).expect("Monero address exceeded u16::MAX bytes?");
+    transcript.extend(address_len.to_le_bytes());
+    transcript.extend(address);
+  }
+
+  let res = ChaCha20Rng::from_seed(keccak256([&transcript]));
   transcript.zeroize();
   res
 }
@@ -60,7 +94,7 @@ fn seeded_rng(
 ///
 /// This is used when sending and can be used after sending to re-derive the keys used, as
 /// necessary for payment proofs.
-pub struct TransactionKeys(ChaCha20Rng);
+pub(crate) struct TransactionKeys(ChaCha20Rng);
 impl Drop for TransactionKeys {
   fn drop(&mut self) {
     // Advance the stream to attempt to clear any current state
@@ -80,11 +114,12 @@ impl TransactionKeys {
   /// Construct a new `TransactionKeys`.
   ///
   /// `input_keys` is the list of keys from the outputs spent within this transaction.
-  pub fn new(
+  fn new(
     outgoing_view_key: &Zeroizing<[u8; 32]>,
     input_keys_and_commitments: Vec<(Point, Point)>,
+    payments: &[InternalPayment],
   ) -> Self {
-    Self(seeded_rng(b"transaction_keys", outgoing_view_key, input_keys_and_commitments))
+    Self(seeded_rng(b"transaction_keys", outgoing_view_key, input_keys_and_commitments, payments))
   }
 }
 impl Iterator for TransactionKeys {
@@ -100,7 +135,7 @@ impl SignableTransaction {
   }
 
   pub(crate) fn seeded_rng(&self, dst: &'static [u8]) -> ChaCha20Rng {
-    seeded_rng(dst, &self.outgoing_view_key, self.input_keys_and_commitments())
+    seeded_rng(dst, &self.outgoing_view_key, self.input_keys_and_commitments(), &self.payments)
   }
 
   fn has_payments_to_subaddresses(&self) -> bool {
@@ -143,10 +178,13 @@ impl SignableTransaction {
     has_payments_to_subaddresses && !((self.payments.len() == 2) && has_change_view)
   }
 
-  // Calculate the transaction keys used as randomness.
-  fn transaction_keys(&self) -> (Zeroizing<Scalar>, Vec<Zeroizing<Scalar>>) {
-    let mut tx_keys =
-      TransactionKeys::new(&self.outgoing_view_key, self.input_keys_and_commitments());
+  /// Calculate the transaction keys this transaction will use.
+  pub fn transaction_keys(&self) -> (Zeroizing<Scalar>, Vec<Zeroizing<Scalar>>) {
+    let mut tx_keys = TransactionKeys::new(
+      &self.outgoing_view_key,
+      self.input_keys_and_commitments(),
+      &self.payments,
+    );
 
     let tx_key = tx_keys.next().expect("TransactionKeys (never-ending) was exhausted");
 
@@ -159,7 +197,7 @@ impl SignableTransaction {
     (tx_key, additional_keys)
   }
 
-  fn ecdhs(&self) -> Vec<Zeroizing<Point>> {
+  fn eight_ecdhs(&self) -> Vec<Zeroizing<[u8; 32]>> {
     let (tx_key, additional_keys) = self.transaction_keys();
     debug_assert!(additional_keys.is_empty() || (additional_keys.len() == self.payments.len()));
     let (tx_key_pub, additional_keys_pub) = self.transaction_keys_pub();
@@ -187,7 +225,9 @@ impl SignableTransaction {
         }
       };
 
-      res.push(Zeroizing::new(Point::from(*ecdh)));
+      let eight_ecdh = Zeroizing::new(ecdh.mul_by_cofactor());
+
+      res.push(Zeroizing::new(eight_ecdh.compress().to_bytes()));
     }
     res
   }
@@ -196,19 +236,18 @@ impl SignableTransaction {
   pub(crate) fn shared_key_derivations(
     &self,
     key_images: &[CompressedPoint],
-  ) -> Vec<Zeroizing<SharedKeyDerivations>> {
-    let ecdhs = self.ecdhs();
+  ) -> Vec<(u8, Zeroizing<SharedKeyDerivations>)> {
+    let eight_ecdhs = self.eight_ecdhs();
 
     let uniqueness = SharedKeyDerivations::uniqueness(&self.inputs(key_images));
 
     let mut res = Vec::with_capacity(self.payments.len());
-    for (i, (payment, ecdh)) in self.payments.iter().zip(ecdhs).enumerate() {
+    for (i, (payment, eight_ecdh)) in self.payments.iter().zip(eight_ecdhs).enumerate() {
       let addr = payment.address();
-      res.push(SharedKeyDerivations::output_derivations(
-        addr.is_guaranteed().then_some(uniqueness),
-        ecdh,
-        i,
-      ));
+      let view_tag = SharedKeyDerivations::view_tag(&eight_ecdh, i);
+      let shared_key =
+        SharedKeyDerivations::new(addr.is_guaranteed().then_some(uniqueness), &eight_ecdh, i);
+      res.push((view_tag, shared_key));
     }
     res
   }
@@ -216,8 +255,8 @@ impl SignableTransaction {
   // Calculate the payment ID XOR masks.
   pub(crate) fn payment_id_xors(&self) -> Vec<[u8; 8]> {
     let mut res = Vec::with_capacity(self.payments.len());
-    for ecdh in self.ecdhs() {
-      res.push(SharedKeyDerivations::payment_id_xor(ecdh));
+    for eight_ecdh in self.eight_ecdhs() {
+      res.push(SharedKeyDerivations::payment_id_xor(&eight_ecdh));
     }
     res
   }
@@ -279,7 +318,9 @@ impl SignableTransaction {
     let shared_key_derivations = self.shared_key_derivations(key_images);
 
     let mut res = Vec::with_capacity(self.payments.len());
-    for (payment, shared_key_derivations) in self.payments.iter().zip(shared_key_derivations) {
+    for (payment, (_view_tag, shared_key_derivations)) in
+      self.payments.iter().zip(shared_key_derivations)
+    {
       let amount = match payment {
         InternalPayment::Payment(_, amount) => *amount,
         InternalPayment::Change(_) => {

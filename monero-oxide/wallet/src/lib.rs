@@ -41,74 +41,74 @@ pub mod send;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, PartialEq, Eq, Zeroize)]
+#[derive(Zeroize)]
 struct SharedKeyDerivations {
-  // Hs("view_tag" || 8Ra || o)
-  view_tag: u8,
   // Hs(uniqueness || 8Ra || o) where uniqueness may be empty
   shared_key: Scalar,
 }
-
 impl SharedKeyDerivations {
   // https://gist.github.com/kayabaNerve/8066c13f1fe1573286ba7a2fd79f6100
   fn uniqueness(inputs: &[Input]) -> [u8; 32] {
-    let mut u = b"uniqueness".to_vec();
-    for input in inputs {
-      match input {
-        // If Gen, this should be the only input, making this loop somewhat pointless
-        // This works and even if there were somehow multiple inputs, it'd be a false negative
-        Input::Gen(height) => {
-          VarInt::write(height, &mut u).expect("write failed but <Vec as io::Write> doesn't fail");
+    enum Part {
+      Dst,
+      VarInt(Vec<u8>),
+      KeyImage([u8; 32]),
+    }
+    impl AsRef<[u8]> for Part {
+      fn as_ref(&self) -> &[u8] {
+        match self {
+          Self::Dst => b"uniqueness",
+          Self::VarInt(varint) => varint,
+          Self::KeyImage(key_image) => key_image,
         }
-        Input::ToKey { key_image, .. } => u.extend(key_image.to_bytes()),
       }
     }
-    keccak256(u)
+
+    let inputs = inputs.iter().map(|input| match input {
+      Input::Gen(height) => {
+        let mut varint = Vec::with_capacity(<usize as VarInt>::UPPER_BOUND);
+        VarInt::write(height, &mut varint)
+          .expect("write failed but <Vec as io::Write> doesn't fail");
+        Part::VarInt(varint)
+      }
+      Input::ToKey { key_image, .. } => Part::KeyImage(key_image.to_bytes()),
+    });
+
+    keccak256(core::iter::once(Part::Dst).chain(inputs))
   }
 
-  #[expect(clippy::needless_pass_by_value)]
-  fn output_derivations(
-    uniqueness: Option<[u8; 32]>,
-    ecdh: Zeroizing<Point>,
-    o: usize,
-  ) -> Zeroizing<SharedKeyDerivations> {
-    // 8Ra
-    let mut output_derivation = Zeroizing::new(
-      Zeroizing::new(Zeroizing::new((*ecdh).into().mul_by_cofactor()).compress().to_bytes())
-        .to_vec(),
-    );
-
+  // Hs("view_tag" || 8Ra || o)
+  fn view_tag(eight_ecdh: &[u8; 32], o: usize) -> u8 {
+    let mut o_bytes = Vec::with_capacity(<usize as VarInt>::UPPER_BOUND);
     // || o
     {
-      let output_derivation: &mut Vec<u8> = output_derivation.as_mut();
-      VarInt::write(&o, output_derivation)
-        .expect("write failed but <Vec as io::Write> doesn't fail");
+      VarInt::write(&o, &mut o_bytes).expect("write failed but <Vec as io::Write> doesn't fail");
     }
 
-    let view_tag = keccak256([b"view_tag".as_slice(), &output_derivation].concat())[0];
+    keccak256([b"view_tag".as_slice(), eight_ecdh, &o_bytes])[0]
+  }
+
+  fn new(uniqueness: Option<[u8; 32]>, eight_ecdh: &[u8; 32], o: usize) -> Zeroizing<Self> {
+    let mut o_bytes = Vec::with_capacity(<usize as VarInt>::UPPER_BOUND);
+    // || o
+    {
+      VarInt::write(&o, &mut o_bytes).expect("write failed but <Vec as io::Write> doesn't fail");
+    }
 
     // uniqueness ||
     let output_derivation = if let Some(uniqueness) = uniqueness {
-      Zeroizing::new([uniqueness.as_slice(), &output_derivation].concat())
+      Zeroizing::new([uniqueness.as_slice(), eight_ecdh, &o_bytes].concat())
     } else {
-      output_derivation
+      Zeroizing::new([eight_ecdh.as_slice(), &o_bytes].concat())
     };
 
-    Zeroizing::new(SharedKeyDerivations { view_tag, shared_key: Scalar::hash(&output_derivation) })
+    Zeroizing::new(Self { shared_key: Scalar::hash(&output_derivation) })
   }
 
   // H(8Ra || 0x8d)
-  #[expect(clippy::needless_pass_by_value)]
-  fn payment_id_xor(ecdh: Zeroizing<Point>) -> [u8; 8] {
-    // 8Ra
-    let output_derivation = Zeroizing::new(
-      Zeroizing::new(Zeroizing::new((*ecdh).into().mul_by_cofactor()).compress().to_bytes())
-        .to_vec(),
-    );
-
+  fn payment_id_xor(eight_ecdh: &[u8; 32]) -> [u8; 8] {
     let mut payment_id_xor = [0; 8];
-    payment_id_xor
-      .copy_from_slice(&keccak256([output_derivation.as_slice(), &[0x8d]].concat())[.. 8]);
+    payment_id_xor.copy_from_slice(&keccak256([eight_ecdh.as_slice(), &[0x8d]])[.. 8]);
     payment_id_xor
   }
 
@@ -123,7 +123,7 @@ impl SharedKeyDerivations {
   fn compact_amount_encryption(&self, amount: u64) -> [u8; 8] {
     let mut amount_mask = Zeroizing::new(b"amount".to_vec());
     amount_mask.extend(<[u8; 32]>::from(self.shared_key));
-    let mut amount_mask = keccak256(&amount_mask);
+    let mut amount_mask = keccak256([&amount_mask]);
 
     let mut amount_mask_8 = [0; 8];
     amount_mask_8.copy_from_slice(&amount_mask[.. 8]);

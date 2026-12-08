@@ -92,7 +92,7 @@ async fn from_wallet_rpc_to_self(spec: AddressSpec) {
     AddressSpec::LegacyIntegrated(payment_id) => {
       view_pair.legacy_integrated_address(Network::Mainnet, payment_id)
     }
-    AddressSpec::Subaddress(index) => view_pair.subaddress(Network::Mainnet, index),
+    AddressSpec::Subaddress(index) => view_pair.subaddress(Network::Mainnet, index).unwrap(),
   };
 
   // refresh & make a tx
