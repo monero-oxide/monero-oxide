@@ -2,6 +2,7 @@ use subtle::{Choice, ConstantTimeEq, ConditionallySelectable};
 use zeroize::Zeroize;
 
 use sha3::{Digest as _, Keccak256};
+use core::hash::{Hash, Hasher};
 
 use crate::CompressedPoint;
 
@@ -25,6 +26,12 @@ impl PartialEq for Point {
   /// This defers to `ConstantTimeEq::ct_eq`.
   fn eq(&self, other: &Self) -> bool {
     bool::from(self.ct_eq(other))
+  }
+}
+
+impl Hash for Point {
+  fn hash<H: Hasher>(&self, hasher: &mut H) {
+    self.compress().hash(hasher);
   }
 }
 
