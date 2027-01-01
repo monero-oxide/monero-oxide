@@ -596,11 +596,11 @@ where
     // The blinds we have are for each input's branches
     // We explicitly transcript each input's branches before transcripting anything else, so we
     // simply exhaust all blinds on the first commitments
-    let mut pvc_blinds_1 = Vec::with_capacity(c1_tape.commitments.len());
+    let mut pvc_blinds_1 = Zeroizing::new(Vec::with_capacity(c1_tape.commitments.len()));
     for blind in &branches.branches_1_blinds {
       pvc_blinds_1.push(-*blind.0.scalar.scalar());
     }
-    let mut pvc_blinds_2 = Vec::with_capacity(c2_tape.commitments.len());
+    let mut pvc_blinds_2 = Zeroizing::new(Vec::with_capacity(c2_tape.commitments.len()));
     for blind in &branches.branches_2_blinds {
       pvc_blinds_2.push(-*blind.0.scalar.scalar());
     }
@@ -625,12 +625,12 @@ where
     let mut root_blind_C2 = None;
     let root_blind_R: [u8; 32];
     if matches!(tree, TreeRoot::C1(_)) {
-      root_blind_C1 = Some(pvc_blinds_1[branches.branches_1_blinds.len()]);
+      root_blind_C1 = Some(Zeroizing::new(pvc_blinds_1[branches.branches_1_blinds.len()]));
       let root_blind_r = Zeroizing::new(<C::C1 as Ciphersuite>::F::random(&mut *rng));
       root_blind_R = (params.curve_1_generators.h() * *root_blind_r).to_bytes();
       root_blind_r_C1 = Some(root_blind_r);
     } else {
-      root_blind_C2 = Some(pvc_blinds_2[branches.branches_2_blinds.len()]);
+      root_blind_C2 = Some(Zeroizing::new(pvc_blinds_2[branches.branches_2_blinds.len()]));
       let root_blind_r = Zeroizing::new(<C::C2 as Ciphersuite>::F::random(&mut *rng));
       root_blind_R = (params.curve_2_generators.h() * *root_blind_r).to_bytes();
       root_blind_r_C2 = Some(root_blind_r);
@@ -647,12 +647,12 @@ where
     let mut root_blind_pok = [0; 64];
     if matches!(tree, TreeRoot::C1(_)) {
       let s =
-        *root_blind_r_C1.unwrap() + (transcript.challenge::<C::C1>() * root_blind_C1.unwrap());
+        *root_blind_r_C1.unwrap() + (transcript.challenge::<C::C1>() * *root_blind_C1.unwrap());
       root_blind_pok[.. 32].copy_from_slice(&root_blind_R);
       root_blind_pok[32 ..].copy_from_slice(s.to_repr().as_ref());
     } else {
       let s =
-        *root_blind_r_C2.unwrap() + (transcript.challenge::<C::C2>() * root_blind_C2.unwrap());
+        *root_blind_r_C2.unwrap() + (transcript.challenge::<C::C2>() * *root_blind_C2.unwrap());
       root_blind_pok[.. 32].copy_from_slice(&root_blind_R);
       root_blind_pok[32 ..].copy_from_slice(s.to_repr().as_ref());
     }
@@ -688,13 +688,13 @@ where
       .C()
       .iter()
       .copied()
-      .zip(pvc_blinds_1.into_iter().map(Some))
+      .zip(pvc_blinds_1.iter().copied().map(Some))
       .zip(&mut transcripted_blinds_c2);
     let mut c2_commitments = commitments_2
       .C()
       .iter()
       .copied()
-      .zip(pvc_blinds_2.into_iter().map(Some))
+      .zip(pvc_blinds_2.iter().copied().map(Some))
       .zip(&mut transcripted_blinds_c1);
 
     let TranscriptedBranches { root, per_input: transcripted_branches_per_input } =
